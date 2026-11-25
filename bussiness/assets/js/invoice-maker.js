@@ -1,7 +1,7 @@
 // Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
 import { DEFAULTS, DEFAULT_PRESET_NAME } from './invoice-defaults.js';
 
-const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'];
+const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 const DRAFT = 'sd-inv-draft', PRESETS = 'sd-inv-presets';
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -20,17 +20,33 @@ async function baseDefault() {
   const { logoUrl, signatureUrl, ...rest } = clone(DEFAULTS);
   return { ...rest, logo: await toDataURL(logoUrl), signature: await toDataURL(signatureUrl) };
 }
+// Bring drafts/presets saved by the first version of the tool up to the current layout.
+function migrate(o, def) {
+  if (!o) return clone(def);
+  if (o.v === 2) { const r = { ...clone(def), ...o }; r.items = Array.isArray(r.items) && r.items.length ? r.items : clone(def.items); return r; }
+  const r = clone(def);
+  ['logo', 'signature', 'fromName', 'fromTel', 'invoiceNo'].forEach(k => { if (o[k] !== undefined && o[k] !== '') r[k] = o[k]; });
+  if (o.consignee) r.billName = o.consignee;
+  if (typeof o.discount === 'number') r.discount = o.discount;
+  if (Array.isArray(o.items) && o.items.length) r.items = o.items.map(x => { const L = String(x.desc || '').split('\n').filter(Boolean); return { title: L[0] || '', details: L.slice(1).join('\n'), qty: x.qty, rate: x.rate }; });
+  return r;
+}
 
 /* ---------- render ---------- */
 function paintItems() {
-  $('#items').innerHTML = S.items.map((it, i) => `<div class="item" data-i="${i}"><span class="no">${String(i + 1).padStart(2, '0')}</span><textarea class="desc" data-f="desc" rows="3" placeholder="Description"></textarea><input data-f="qty" type="number" min="0" step="any" value="${it.qty}"><input data-f="rate" type="number" min="0" step="0.01" value="${it.rate}"><span class="tot">${fmt(it.qty * it.rate)}</span><button type="button" data-act="rm-item" title="Remove row">✕</button></div>`).join('');
-  $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('.desc').value = S.items[i].desc; });
+  $('#items').innerHTML = S.items.map((it, i) => `<div class="item" data-i="${i}"><span class="no">${String(i + 1).padStart(2, '0')}</span><div class="desc"><input data-f="title" placeholder="Service title"><textarea data-f="details" class="details" rows="4" placeholder="Details, one line per bullet point"></textarea></div><input data-f="qty" type="number" min="0" step="any" value="${it.qty}"><input data-f="rate" type="number" min="0" step="0.01" value="${it.rate}"><span class="tot">${fmt(it.qty * it.rate)}</span><button type="button" data-act="rm-item" title="Remove row">✕</button></div>`).join('');
+  $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('[data-f=title]').value = S.items[i].title || ''; el.querySelector('[data-f=details]').value = S.items[i].details || ''; });
+}
+function calc() {
+  const sub = S.items.reduce((n, x) => n + (Number(x.qty) || 0) * (Number(x.rate) || 0), 0), disc = Number(S.discount) || 0, total = sub - disc, paid = Number(S.paid) || 0;
+  return { sub, disc, total, paid, bal: Math.max(0, total - paid) };
 }
 function paintTotals() {
-  const sub = S.items.reduce((n, x) => n + x.qty * x.rate, 0), grand = sub - (Number(S.discount) || 0);
-  $('#t-sub').textContent = fmt(sub); $('#t-grand').textContent = fmt(grand);
+  const c = calc();
+  $('#t-sub').textContent = fmt(c.sub); $('#t-grand').textContent = fmt(c.total); $('#t-bal').textContent = fmt(c.bal);
+  $('#t-bal-row').style.display = c.paid > 0 ? '' : 'none';
   document.querySelectorAll('.item').forEach((el, i) => { el.querySelector('.tot').textContent = fmt(S.items[i].qty * S.items[i].rate); });
-  return { sub, grand };
+  return c;
 }
 function paintAll() {
   document.querySelectorAll('[data-k]').forEach(el => { el.value = S[el.dataset.k] ?? ''; });
@@ -49,67 +65,107 @@ const loadScript = src => new Promise((res, rej) => { const s = document.createE
 let libs; const ensureLibs = () => libs || (libs = (async () => { for (const s of LIBS) await loadScript(s); })().catch(e => { libs = null; throw e; }));
 const imgSize = src => new Promise(r => { const i = new Image(); i.onload = () => r([i.naturalWidth, i.naturalHeight]); i.onerror = () => r(null); i.src = src; });
 async function addImg(pdf, data, x, y, maxW, maxH) {
-  if (!data) return 0;
-  const sz = await imgSize(data); if (!sz) return 0;
+  if (!data) return { w: 0, h: 0 };
+  const sz = await imgSize(data); if (!sz) return { w: 0, h: 0 };
   const k = Math.min(maxW / sz[0], maxH / sz[1]), w = sz[0] * k, h = sz[1] * k;
-  pdf.addImage(data, /^data:image\/jpe?g/.test(data) ? 'JPEG' : 'PNG', x, y, w, h); return h;
+  pdf.addImage(data, /^data:image\/jpe?g/.test(data) ? 'JPEG' : 'PNG', x, y, w, h); return { w, h };
 }
+const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : (d || ''); };
+const NAVY = [20, 40, 90], GREY = [244, 246, 250], LINE = [221, 226, 236], MUT = [110, 122, 150], INK = [28, 35, 55];
+
 async function makePDF() {
   await ensureLibs();
   const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'pt', format: 'a4' });
-  const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 44, INK = [28, 43, 81], MUT = [110, 122, 150];
-  pdf.setTextColor(...INK);
-  // letterhead
-  const lh = await addImg(pdf, S.logo, M, 40, 120, 64);
-  let y = 40 + (lh || 0) + 16;
-  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13); pdf.text(S.fromName || '', M, y);
-  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10);
-  const addr = [S.fromAddress, S.fromTel && `Tel-${S.fromTel.replace(/^tel[-:\s]*/i, '')}`].filter(Boolean).join('\n');
-  const al = pdf.splitTextToSize(addr, 300); pdf.text(al, M, y + 14); y += 14 + al.length * 12 + 8;
-  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(24); pdf.text('INVOICE', W - M, 62, { align: 'right' });
-  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.setTextColor(...MUT);
-  [S.invoiceNo && `No: ${S.invoiceNo}`, S.invoiceDate && `Date: ${S.invoiceDate}`].filter(Boolean).forEach((t, i) => pdf.text(t, W - M, 80 + i * 14, { align: 'right' }));
-  pdf.setTextColor(...INK);
-  // consignee
-  y = Math.max(y, 130) + 6;
-  pdf.setFont('helvetica', 'bold'); pdf.text('Consignee Name:', M, y);
-  pdf.setFont('helvetica', 'normal'); const cl = pdf.splitTextToSize(S.consignee || '', W - M * 2 - 100); pdf.text(cl, M + 100, y); y += Math.max(1, cl.length) * 13 + 12;
-  // table
-  const { sub, grand } = paintTotals(), disc = Number(S.discount) || 0;
-  const body = S.items.map((x, i) => [String(i + 1).padStart(2, '0'), x.desc, String(x.qty), fmt(x.rate), fmt(x.qty * x.rate)]);
-  if (disc) body.push(['', 'Discount', '', fmt(disc), fmt(disc)]);
-  body.push([{ content: 'Grand Total', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold' } }, { content: fmt(grand), styles: { fontStyle: 'bold' } }]);
-  pdf.autoTable({
-    startY: y, theme: 'grid', head: [['No', 'Description', 'Qty.', 'Rate', 'Total Amount']], body,
-    styles: { font: 'helvetica', fontSize: 10, cellPadding: 7, textColor: INK, lineColor: [190, 198, 220], lineWidth: 0.6 },
-    headStyles: { fillColor: [242, 245, 255], textColor: INK, fontStyle: 'bold' },
-    columnStyles: { 0: { cellWidth: 34 }, 2: { halign: 'right', cellWidth: 44 }, 3: { halign: 'right', cellWidth: 80 }, 4: { halign: 'right', cellWidth: 90 } },
-    didParseCell: h => { if (h.section === 'head' && h.column.index >= 2) h.cell.styles.halign = 'right'; },
-    margin: { left: M, right: M }
+  const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 44, CW = W - M * 2, cur = (S.currency || 'LKR').trim();
+  const c = calc();
+  const txt = (t, x, y, o) => pdf.text(String(t), x, y, o);
+  const font = (st = 'normal', sz = 10, col = INK) => { pdf.setFont('helvetica', st); pdf.setFontSize(sz); pdf.setTextColor(...col); };
+  const label = (t, x, y) => { font('bold', 7.5, MUT); txt(t.toUpperCase(), x, y); };
+  const wrap = (t, w) => String(t || '').split('\n').flatMap(l => pdf.splitTextToSize(l || ' ', w));
+
+  // ----- header
+  pdf.setFillColor(...NAVY); pdf.rect(0, 0, W, 6, 'F');
+  const top = 32, lg = await addImg(pdf, S.logo, M, top, 110, 58);
+  const nx = M + (lg.w ? lg.w + 14 : 0);
+  font('bold', 17, NAVY); txt(S.fromName || '', nx, top + 24);
+  if (S.tagline) { font('normal', 7.5, MUT); txt(S.tagline, nx, top + 38); }
+  font('bold', 28, NAVY); txt('INVOICE', W - M, top + 24, { align: 'right' });
+  font('normal', 11, INK); if (S.invoiceNo) txt(S.invoiceNo, W - M, top + 42, { align: 'right' });
+  const hy = top + Math.max(lg.h, 50) + 14;
+  pdf.setDrawColor(...NAVY); pdf.setLineWidth(1.2); pdf.line(M, hy, W - M, hy);
+
+  // ----- from / bill to / meta
+  const iy = hy + 24;
+  label('From', M, iy); font('bold', 10); txt(S.fromName || '', M, iy + 15); font('normal', 9, MUT);
+  const fromLines = [...wrap(S.fromAddress, 165), S.fromTel && `Tel: ${S.fromTel.replace(/^tel[-:\s]*/i, '')}`, S.fromEmail, S.fromWeb, S.regNo && `Reg. No: ${S.regNo}`].filter(Boolean);
+  fromLines.forEach((l, i) => txt(l, M, iy + 29 + i * 12));
+  const bx = M + 200; label('Bill to', bx, iy); font('bold', 10); const bn = wrap(S.billName, 175); bn.forEach((l, i) => txt(l, bx, iy + 15 + i * 13));
+  font('normal', 9, MUT); const ba = wrap(S.billAddress, 175); ba.forEach((l, i) => txt(l, bx, iy + 15 + bn.length * 13 + 2 + i * 12));
+  const mx = W - M - 150, meta = [['Invoice date', fmtDate(S.invoiceDate)], S.dueDate && ['Due date', fmtDate(S.dueDate)], S.terms && ['Terms', S.terms], ['Currency', cur]].filter(Boolean);
+  meta.forEach(([k, v], i) => { font('bold', 7.5, MUT); txt(k.toUpperCase(), mx, iy + i * 26); font('normal', 9.5, INK); txt(pdf.splitTextToSize(String(v), 150)[0], mx, iy + 12 + i * 26); });
+  let y = Math.max(iy + 29 + fromLines.length * 12, iy + 15 + bn.length * 13 + ba.length * 12 + 2, iy + meta.length * 26) + 24;
+
+  // ----- items table (drawn by hand)
+  const colNo = M + 12, colDesc = M + 44, qtyR = W - M - 170, rateR = W - M - 100, amtR = W - M - 12, descW = qtyR - 50 - colDesc;
+  const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, [255, 255, 255]); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
+  head();
+  S.items.forEach((it, i) => {
+    const tl = wrap(it.title, descW), dl = String(it.details || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => pdf.splitTextToSize('•  ' + l, descW - 8));
+    const rh = 14 + tl.length * 13 + (dl.length ? 4 + dl.length * 12 : 0) + 8;
+    if (y + rh > H - 70) { pdf.addPage(); y = 50; head(); }
+    if (i % 2) { pdf.setFillColor(...GREY); pdf.rect(M, y, CW, rh, 'F'); }
+    font('normal', 9.5, MUT); txt(String(i + 1).padStart(2, '0'), colNo, y + 20);
+    font('bold', 10.5, INK); tl.forEach((l, k) => txt(l, colDesc, y + 20 + k * 13));
+    font('normal', 9, MUT); dl.forEach((l, k) => txt(l, colDesc + 6, y + 20 + tl.length * 13 + 4 + k * 12));
+    font('normal', 10, INK); txt(String(it.qty), qtyR, y + 20, { align: 'right' }); txt(fmt(it.rate), rateR, y + 20, { align: 'right' }); txt(fmt(it.qty * it.rate), amtR, y + 20, { align: 'right' });
+    y += rh; pdf.setDrawColor(...LINE); pdf.setLineWidth(0.6); pdf.line(M, y, W - M, y);
   });
-  y = pdf.lastAutoTable.finalY + 26;
-  // payment note
-  const pl = pdf.splitTextToSize(S.payNote || '', W - M * 2);
-  const need = pl.length * 13 + 190; if (y + need > H - 40) { pdf.addPage(); y = 60; }
-  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.text(pl, M, y); y += pl.length * 13 + 22;
-  // signature block
-  const sh = await addImg(pdf, S.signature, M, y, 150, 50);
-  const ly = y + 54;
-  pdf.setLineDashPattern([1.5, 2.5], 0); pdf.setDrawColor(...INK);
-  pdf.line(M, ly, M + 160, ly); pdf.line(W - M - 150, ly, W - M, ly); pdf.setLineDashPattern([], 0);
-  if (S.signDate) pdf.text(S.signDate, W - M - 75, ly - 4, { align: 'center' });
-  pdf.setFont('helvetica', 'bold'); pdf.text('Authorized Signature', M, ly + 14); pdf.text('Date', W - M - 150, ly + 14);
-  pdf.setFont('helvetica', 'normal');
-  const tl = pdf.splitTextToSize([S.signName, S.signTitle].filter(Boolean).join('\n'), 320); pdf.text(tl, M, ly + 28);
-  const safe = String(S.consignee || 'invoice').split('\n')[0].replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
-  pdf.save(`Invoice${S.invoiceNo ? '-' + S.invoiceNo.replace(/[^\w\-]+/g, '_') : ''}-${safe}.pdf`);
+
+  // ----- payment details (left) + totals (right)
+  if (y + 250 > H - 60) { pdf.addPage(); y = 50; }
+  y += 22;
+  const tw = 235, tx = W - M - tw, bw = CW - tw - 24;
+  const payRows = [['Account name', S.accName], ['Bank', S.bank], ['Branch', S.branch], ['Account no.', S.accNo]].filter(r => r[1]);
+  const pn = wrap(S.payNote, bw - 24).filter(l => l.trim()), pbh = 34 + payRows.length * 15 + (pn.length ? 8 + pn.length * 11 : 0) + 6;
+  pdf.setFillColor(...GREY); pdf.roundedRect(M, y, bw, pbh, 5, 5, 'F');
+  label('Payment details', M + 12, y + 20);
+  payRows.forEach(([k, v], i) => { font('normal', 8.5, MUT); txt(k, M + 12, y + 38 + i * 15); font('bold', 9.5, INK); txt(String(v), M + 90, y + 38 + i * 15); });
+  font('normal', 8.5, MUT); pn.forEach((l, i) => txt(l, M + 12, y + 38 + payRows.length * 15 + 8 + i * 11));
+  let ty = y + 8; const row = (k, v, col = INK) => { font('normal', 9.5, MUT); txt(k, tx, ty); font('normal', 9.5, col); txt(v, W - M, ty, { align: 'right' }); ty += 18; };
+  row('Subtotal', fmt(c.sub)); if (c.disc) row('Discount', `(${fmt(c.disc)})`, [180, 40, 40]);
+  ty += 2; pdf.setFillColor(...NAVY); pdf.roundedRect(tx, ty - 6, tw, 38, 5, 5, 'F');
+  font('bold', 9, [255, 255, 255]); txt('TOTAL DUE', tx + 12, ty + 17); font('bold', 14, [255, 255, 255]); txt(`${cur} ${fmt(c.total)}`, W - M - 12, ty + 18, { align: 'right' }); ty += 48;
+  if (c.paid > 0) { row('Amount paid', `(${fmt(c.paid)})`); font('bold', 10.5, NAVY); txt('Balance due', tx, ty); txt(`${cur} ${fmt(c.bal)}`, W - M, ty, { align: 'right' }); ty += 18; }
+  y = Math.max(y + pbh, ty) + 18;
+  if (S.notes && S.notes.trim()) { const nl = wrap(S.notes, CW); label('Notes', M, y); font('normal', 9, INK); nl.forEach((l, i) => txt(l, M, y + 13 + i * 12)); y += 18 + nl.length * 12; }
+
+  // ----- signature
+  if (y + 120 > H - 60) { pdf.addPage(); y = 50; }
+  y += 14; await addImg(pdf, S.signature, M, y, 140, 48);
+  const ly = y + 54; pdf.setDrawColor(...INK); pdf.setLineWidth(0.7); pdf.line(M, ly, M + 170, ly); pdf.line(W - M - 150, ly, W - M, ly);
+  label('Authorized signature', M, ly + 12); label('Date', W - M - 150, ly + 12);
+  if (S.signDate) { font('normal', 10, INK); txt(fmtDate(S.signDate), W - M - 75, ly - 5, { align: 'center' }); }
+  font('bold', 10.5, INK); txt(S.signName || '', M, ly + 28); font('normal', 9, MUT);
+  wrap(S.signTitle, 300).filter(l => l.trim()).forEach((l, i) => txt(l, M, ly + 41 + i * 12));
+
+  // ----- footer on every page
+  const info = [S.fromName, S.fromAddress, S.fromTel && `Tel: ${S.fromTel.replace(/^tel[-:\s]*/i, '')}`, S.fromEmail, S.fromWeb, S.regNo && `Reg. No: ${S.regNo}`].filter(Boolean).join('  |  ');
+  const n = pdf.getNumberOfPages();
+  for (let p = 1; p <= n; p++) {
+    pdf.setPage(p); pdf.setDrawColor(...LINE); pdf.setLineWidth(0.6); pdf.line(M, H - 58, W - M, H - 58);
+    font('normal', 7.5, MUT); pdf.splitTextToSize(info, CW).slice(0, 2).forEach((l, i) => txt(l, W / 2, H - 46 + i * 10, { align: 'center' }));
+    if (S.footerNote) { font('bold', 8.5, NAVY); txt(S.footerNote, W / 2, H - 22, { align: 'center' }); }
+    if (n > 1) { font('normal', 7.5, MUT); txt(`Page ${p} of ${n}`, W - M, H - 22, { align: 'right' }); }
+  }
+  const safe = s => String(s || '').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
+  pdf.save(`${safe(S.invoiceNo) || 'Invoice'}${S.billName ? '-' + safe(S.billName).slice(0, 40) : ''}.pdf`);
 }
 
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.k) S[t.dataset.k] = t.type === 'number' ? Number(t.value) : t.value;
-  else if (t.dataset.f) { const i = Number(t.closest('.item').dataset.i); S.items[i][t.dataset.f] = t.dataset.f === 'desc' ? t.value : Number(t.value) || 0; }
+  if (t.dataset.k) S[t.dataset.k] = t.type === 'number' ? Number(t.value) || 0 : t.value;
+  else if (t.dataset.f) { const i = Number(t.closest('.item').dataset.i); S.items[i][t.dataset.f] = ['title', 'details'].includes(t.dataset.f) ? t.value : Number(t.value) || 0; }
   else return;
   paintTotals(); saveDraft();
 });
@@ -120,11 +176,11 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, name = $('#preset').value;
   try {
-    if (act === 'add-item') { S.items.push({ desc: '', qty: 1, rate: 0 }); paintItems(); paintTotals(); saveDraft(); }
-    else if (act === 'rm-item') { if (S.items.length > 1) S.items.splice(Number(b.closest('.item').dataset.i), 1); else S.items[0] = { desc: '', qty: 1, rate: 0 }; paintItems(); paintTotals(); saveDraft(); }
+    if (act === 'add-item') { S.items.push({ title: '', details: '', qty: 1, rate: 0 }); paintItems(); paintTotals(); saveDraft(); }
+    else if (act === 'rm-item') { if (S.items.length > 1) S.items.splice(Number(b.closest('.item').dataset.i), 1); else S.items[0] = { title: '', details: '', qty: 1, rate: 0 }; paintItems(); paintTotals(); saveDraft(); }
     else if (act === 'clear-logo') { S.logo = ''; $('#logo-img').removeAttribute('src'); saveDraft(); }
     else if (act === 'clear-sig') { S.signature = ''; $('#sig-img').removeAttribute('src'); saveDraft(); }
-    else if (act === 'load') { if (presets[name]) { S = clone(presets[name]); paintAll(); saveDraft(); say(`Loaded “${name}”.`); } }
+    else if (act === 'load') { if (presets[name]) { S = migrate(presets[name], await baseDefault()); paintAll(); saveDraft(); say(`Loaded “${name}”.`); } }
     else if (act === 'save-new') { const n = (prompt('Name for this preset:') || '').trim(); if (!n) return; if (presets[n] && !confirm(`Replace the existing preset “${n}”?`)) return; presets[n] = clone(S); if (store(PRESETS, presets)) { paintPresets(n); say(`Saved preset “${n}”.`); } }
     else if (act === 'update') { if (!presets[name]) return say('Pick a preset first.'); if (confirm(`Overwrite “${name}” with what is on screen?`)) { presets[name] = clone(S); if (store(PRESETS, presets)) say(`Updated “${name}”.`); } }
     else if (act === 'delete') { if (presets[name] && confirm(`Delete preset “${name}”?`)) { delete presets[name]; store(PRESETS, presets); paintPresets(); say('Preset deleted.'); } }
@@ -135,10 +191,11 @@ document.addEventListener('click', async e => {
 
 /* ---------- boot ---------- */
 (async () => {
-  presets = load(PRESETS) || {};
   const def = await baseDefault();
-  if (!Object.keys(presets).length) { presets[DEFAULT_PRESET_NAME] = clone(def); store(PRESETS, presets); }
-  S = load(DRAFT) || def;
-  S.items = Array.isArray(S.items) && S.items.length ? S.items : clone(def.items);
+  const saved = load(PRESETS) || {};
+  presets = Object.fromEntries(Object.entries(saved).map(([n, p]) => [n, migrate(p, def)]));
+  if (!Object.keys(presets).length) presets[DEFAULT_PRESET_NAME] = clone(def);
+  store(PRESETS, presets);
+  S = migrate(load(DRAFT), def);
   paintAll(); paintPresets();
 })();
