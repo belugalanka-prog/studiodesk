@@ -64,7 +64,7 @@ function layout() {
   const active = (parentPage[page] || page) + '.html';
   const exportHtml = view.export ? `<select class="field inline-select" id="export-range" aria-label="Export period">${EXPORT_RANGES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button class="button" data-action="export-csv" data-kind="${view.export}">⬇ Export CSV</button>` : '';
   const actionHtml = exportHtml + (view.action ? `<button class="button primary" data-create="${view.action[1]}">${view.action[0]}</button>` : '');
-  document.body.innerHTML = `<div class="app-shell"><aside class="sidebar"><a class="brand" href="${clientMode ? 'client-dashboard.html' : 'dashboard.html'}"><span class="brand-mark">S</span><span>StudioDesk<small>${clientMode ? 'CLIENT PORTAL' : 'CREATIVE OPERATIONS'}</small></span></a><div class="nav-label">${clientMode ? 'WORKSPACE' : 'MANAGE'}</div><nav>${nav.map(([label, url, icon]) => `<a class="nav-link ${active === url ? 'active' : ''}" href="${url}" title="${label}"><span class="nav-icon">${icon}</span><span>${label}</span></a>`).join('')}</nav><div class="sidebar-bottom"><div class="side-user"><span class="side-name"><b data-user-name>Loading…</b><br><span class="muted">${clientMode ? 'Client' : 'Administrator'}</span></span></div></div></aside><main class="main"><header class="topbar"><span class="crumb">${clientMode ? 'Client portal' : 'StudioDesk'}　/　<span id="crumb-title">${h(view.title)}</span></span><div class="top-actions"><span class="bell-wrap"><button class="icon-btn bell" data-action="bell" title="Notifications" aria-label="Notifications">🔔<span id="bell-count" class="bell-count hidden"></span></button><div id="bell-pop" class="pop hidden"></div></span><button class="icon-btn" data-action="theme" title="Toggle theme">◐</button><span class="avatar" data-avatar>SD</span></div></header><section class="page-content"><div class="page-head"><div><p class="eyebrow">${clientMode ? 'YOUR WORKSPACE' : 'STUDIO OVERVIEW'}</p><h1 id="page-title">${h(view.title)}</h1><p id="page-sub">${h(view.sub)}</p></div><div id="page-action" class="head-actions">${actionHtml}</div></div><div id="content"><div class="empty">Loading your workspace…</div></div></section></main></div>`;
+  document.body.innerHTML = `<div class="app-shell"><aside class="sidebar"><a class="brand" href="${clientMode ? 'client-dashboard.html' : 'dashboard.html'}"><span class="brand-mark">S</span><span>StudioDesk<small>${clientMode ? 'CLIENT PORTAL' : 'CREATIVE OPERATIONS'}</small></span></a><div class="nav-label">${clientMode ? 'WORKSPACE' : 'MANAGE'}</div><nav>${nav.map(([label, url, icon]) => `<a class="nav-link ${active === url ? 'active' : ''}" href="${url}" title="${label}"><span class="nav-icon">${icon}</span><span>${label}</span></a>`).join('')}</nav><div class="sidebar-bottom"><div class="side-user"><span class="side-name"><b data-user-name>Loading…</b><br><span class="muted">${clientMode ? 'Client' : 'Administrator'}</span></span><button class="icon-btn" data-action="signout" title="Sign out">↗</button></div></div></aside><main class="main"><header class="topbar"><span class="crumb">${clientMode ? 'Client portal' : 'StudioDesk'}　/　<span id="crumb-title">${h(view.title)}</span></span><div class="top-actions"><span class="bell-wrap"><button class="icon-btn bell" data-action="bell" title="Notifications" aria-label="Notifications">🔔<span id="bell-count" class="bell-count hidden"></span></button><div id="bell-pop" class="pop hidden"></div></span><button class="icon-btn" data-action="theme" title="Toggle theme">◐</button><span class="avatar" data-avatar>SD</span></div></header><section class="page-content"><div class="page-head"><div><p class="eyebrow">${clientMode ? 'YOUR WORKSPACE' : 'STUDIO OVERVIEW'}</p><h1 id="page-title">${h(view.title)}</h1><p id="page-sub">${h(view.sub)}</p></div><div id="page-action" class="head-actions">${actionHtml}</div></div><div id="content"><div class="empty">Loading your workspace…</div></div></section></main></div>`;
 }
 const setHead = (title, sub) => { if (title) { $('#page-title').textContent = title; $('#crumb-title').textContent = title; document.title = `${title} · StudioDesk`; } if (sub !== undefined) $('#page-sub').textContent = sub; };
 const setAction = html => { $('#page-action').innerHTML = html; };
@@ -262,7 +262,7 @@ async function mfaPanel(b) {
   let verified = null, aal = null;
   try { const [{ data: f }, { data: a }] = await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.mfa.getAuthenticatorAssuranceLevel()]); verified = f?.totp?.[0] || null; aal = a?.currentLevel; } catch (_) { /* MFA not available */ }
   const on = !!b.enforce_admin_mfa;
-  return panel('Admin security', 'Two-step verification for administrator accounts', `<div class="kvs kv-wide">${kv('Your account', verified ? '<span class="badge green">Authenticator on</span>' : '<span class="badge orange">Not set up</span>')}${kv('Required for all admins', on ? '<span class="badge green">On</span>' : '<span class="badge">Off</span>')}</div><div class="head-actions">${verified ? `<button class="button danger" data-action="remove-mfa" data-factor="${verified.id}">Remove my authenticator</button>` : ''}${on ? '<button class="button" data-action="mfa-enforce" data-on="false">Stop requiring MFA</button>' : `<button class="button ${verified ? 'primary' : ''}" data-action="mfa-enforce" data-on="true" ${verified && aal === 'aal2' ? '' : 'disabled'}>Require MFA for all admins</button>`}</div><p class="sub-cell">Admins who set up an authenticator are asked for a code at every sign-in. “Require” also makes the database refuse admin actions from a session that skipped the code, so enrol every admin first. If you ever lock yourself out, run <code>update public.business_settings set enforce_admin_mfa=false;</code> in the Supabase SQL editor.</p>`);
+  return panel('Admin security', 'Two-step verification for administrator accounts', `<div class="kvs kv-wide">${kv('Your account', verified ? '<span class="badge green">Authenticator on</span>' : '<span class="badge orange">Not set up</span>')}${kv('Required for all admins', on ? '<span class="badge green">On</span>' : '<span class="badge">Off</span>')}</div><div class="head-actions">${verified ? `<button class="button danger" data-action="remove-mfa" data-factor="${verified.id}">Remove my authenticator</button>` : '<a class="button primary" href="../mfa.html">Set up authenticator</a>'}${on ? '<button class="button" data-action="mfa-enforce" data-on="false">Stop requiring MFA</button>' : `<button class="button ${verified ? 'primary' : ''}" data-action="mfa-enforce" data-on="true" ${verified && aal === 'aal2' ? '' : 'disabled'}>Require MFA for all admins</button>`}</div><p class="sub-cell">Admins who set up an authenticator are asked for a code at every sign-in. “Require” also makes the database refuse admin actions from a session that skipped the code, so enrol every admin first. If you ever lock yourself out, run <code>update public.business_settings set enforce_admin_mfa=false;</code> in the Supabase SQL editor.</p>`);
 }
 async function clientProfile() {
   const { data: link } = await supabase.from('client_users').select('client_id').eq('user_id', state.user.id).maybeSingle();
@@ -517,6 +517,7 @@ const ACTIONS = {
     if (!rows.length) return toast('The standard checklist is already on this project.');
     must(await supabase.from('project_tasks').insert(rows)); toast(`${rows.length} tasks added`); await refresh();
   },
+  async signout() { await supabase.auth.signOut(); location.href = clientMode ? '../client-login.html' : '../login.html'; },
   theme() { document.documentElement.classList.toggle('dark'); localStorage.setItem('sd-theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light'); },
   print() { window.print(); },
   async 'toggle-task'(el) { must(await supabase.from('project_tasks').update({ completed: el.dataset.done !== 'true' }).eq('id', el.dataset.id)); await refresh(); },
@@ -925,7 +926,21 @@ async function run() {
   state.biz = biz || {}; setCurrency(state.biz.currency);
   if (!clientMode) { try { await supabase.rpc('sync_invoice_statuses'); } catch (_) { /* optional until upgrade.sql is applied */ } try { await supabase.rpc('generate_reminders'); } catch (_) { /* optional until features.sql is applied */ } }
   refreshBell().catch(() => {}); setInterval(() => refreshBell().catch(() => {}), 60000);
+  startIdleTimer();
   await refresh();
   if (/messages$/.test(page)) setInterval(() => { if (!document.hidden && !document.querySelector('.modal-backdrop')) refresh(); }, 30000);
+  mfaBanner();
+}
+async function mfaBanner() {
+  if (clientMode || !['dashboard', 'settings'].includes(page)) return;
+  try { const { data } = await supabase.auth.mfa.listFactors(); if (data?.totp?.length) return; } catch (_) { return; }
+  $('#content').insertAdjacentHTML('beforebegin', '<div class="banner">🔐 Your admin account has no second sign-in step. <a href="../mfa.html">Set up two-step verification</a></div>');
+}
+// Sign out after 30 minutes without interaction (shared computers, forgotten tabs).
+function startIdleTimer(limit = 30 * 60 * 1000) {
+  let t;
+  const reset = () => { clearTimeout(t); t = setTimeout(async () => { await supabase.auth.signOut(); location.href = `${clientMode ? '../client-login.html' : '../login.html'}?msg=idle`; }, limit); };
+  ['click', 'keydown', 'pointerdown', 'scroll', 'visibilitychange'].forEach(ev => addEventListener(ev, reset, { passive: true }));
+  reset();
 }
 run();

@@ -4,7 +4,7 @@ Static HTML/CSS/ES module application backed by Supabase (Auth, Postgres and pri
 
 ## Structure
 
-- `index.html`: entry point (opens the dashboard directly; no login page)
+- `index.html`, `login.html`, `client-login.html`: entry points
 - `pages/`: admin and client views
 - `assets/css/app.css`: shared responsive styling
 - `assets/js/`: Supabase client, auth, data helpers and page controller
