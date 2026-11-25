@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><link rel="icon" href="data:,"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice Maker</title><link rel="stylesheet" href="assets/css/invoice-maker.css"></head>
+<body>
+<header class="bar"><h1>Invoice Maker</h1><div class="presets">
+  <select id="preset" aria-label="Presets"></select>
+  <button type="button" data-act="load">Load</button><button type="button" data-act="save-new">Save as new preset</button><button type="button" data-act="update">Update preset</button><button type="button" data-act="delete" class="danger">Delete</button>
+</div></header>
+<main class="sheet">
+  <section class="card"><h2>From (letterhead)</h2>
+    <div class="row">
+      <div class="img-box"><img id="logo-img" alt="Logo"><div><label class="btn">Change logo<input type="file" id="logo-file" accept="image/*" hidden></label><button type="button" data-act="clear-logo">Remove</button></div></div>
+      <div class="grid">
+        <label>Business name<input data-k="fromName"></label>
+        <label>Tel<input data-k="fromTel"></label>
+        <label class="wide">Address<input data-k="fromAddress"></label>
+      </div>
+    </div>
+  </section>
+  <section class="card"><h2>Invoice</h2><div class="grid">
+    <label>Invoice no. (optional)<input data-k="invoiceNo"></label>
+    <label>Invoice date (optional)<input data-k="invoiceDate" placeholder="2025/12/15"></label>
+    <label class="wide">Consignee name<textarea data-k="consignee" rows="2"></textarea></label>
+  </div></section>
+  <section class="card"><h2>Items</h2>
+    <div class="items-head"><span>No</span><span>Description</span><span>Qty</span><span>Rate</span><span>Total</span><span></span></div>
+    <div id="items"></div>
+    <button type="button" data-act="add-item">＋ Add row</button>
+    <div class="totals">
+      <label>Discount<input data-k="discount" type="number" min="0" step="0.01"></label>
+      <div><span>Subtotal</span><b id="t-sub">0.00</b></div><div><span>Grand total</span><b id="t-grand">0.00</b></div>
+    </div>
+  </section>
+  <section class="card"><h2>Payment details</h2><label>Shown under the table<textarea data-k="payNote" rows="3"></textarea></label></section>
+  <section class="card"><h2>Signature block</h2>
+    <div class="row">
+      <div class="img-box"><img id="sig-img" alt="Signature"><div><label class="btn">Change signature<input type="file" id="sig-file" accept="image/*" hidden></label><button type="button" data-act="clear-sig">Remove</button></div></div>
+      <div class="grid">
+        <label>Date<input data-k="signDate"></label>
+        <label>Name<input data-k="signName"></label>
+        <label class="wide">Title / position<textarea data-k="signTitle" rows="2"></textarea></label>
+      </div>
+    </div>
+  </section>
+  <div class="actions"><button type="button" class="primary" data-act="pdf">⬇ Download PDF</button><button type="button" data-act="reset">Reset to default</button><span id="msg" role="status"></span></div>
+</main>
+<script type="module" src="assets/js/invoice-maker.js"></script>
+</body></html>
