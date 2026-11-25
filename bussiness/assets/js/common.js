@@ -40,14 +40,21 @@ async function mfaStep() {
   } catch (_) { return null; }
 }
 
+// No login screen: the app signs in silently with the account set in config.js (AUTO_LOGIN_EMAIL / AUTO_LOGIN_PASSWORD).
+// Supabase row-level security still needs a real session behind the scenes, so this account must exist and have role = 'admin'.
 export async function requireUser(role) {
-  const login = role === 'client' ? '../client-login.html' : '../login.html';
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) { location.replace(login); return null; }
+  let { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    const cfg = await import('./config.js');
+    if (cfg.AUTO_LOGIN_EMAIL && cfg.AUTO_LOGIN_PASSWORD) {
+      const { data } = await supabase.auth.signInWithPassword({ email: cfg.AUTO_LOGIN_EMAIL, password: cfg.AUTO_LOGIN_PASSWORD });
+      user = data?.user || null;
+    }
+  }
+  if (!user) { document.body.innerHTML = '<p style="padding:2rem;font-family:sans-serif">Could not open the workspace. Set AUTO_LOGIN_EMAIL and AUTO_LOGIN_PASSWORD in assets/js/config.js.</p>'; return null; }
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (!profile) { await supabase.auth.signOut(); location.replace(`${login}?msg=noprofile`); return null; }
-  if (profile.role !== role) { await supabase.auth.signOut(); location.replace(`${login}?msg=wrongrole`); return null; }
-  if (role === 'admin' && await mfaStep()) { location.replace('../mfa.html'); return null; }
+  if (!profile) { document.body.innerHTML = '<p style="padding:2rem;font-family:sans-serif">That account has no profile yet.</p>'; return null; }
+  if (profile.role !== role) { location.replace(profile.role === 'client' ? 'client-dashboard.html' : 'dashboard.html'); return null; }
   return { user, profile };
 }
 
