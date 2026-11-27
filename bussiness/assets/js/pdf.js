@@ -3,6 +3,7 @@ const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'
 ];
+import { BRANDING } from './branding.js';
 let loading;
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -20,6 +21,168 @@ function ensureLibs() {
 const ACCENT = [47, 95, 232], INK = [28, 43, 81], MUTED = [110, 122, 150], LINE = [226, 231, 243];
 const fmtDate = d => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 
+
+/* ======================================================================
+   Invoice layout (Beluga-style): logo header, FROM / BILL TO / meta, navy item table,
+   payment-details box + totals, signature block, footer.
+   ====================================================================== */
+const NAVY = [20, 40, 90], RED = [190, 30, 30], BOX = [244, 245, 250];
+const fmtLong = d => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+const imgCache = {};
+/** Loads an image next to the app and returns { data, w, h }, or null if it is missing (the PDF is still produced). */
+export function loadImage(path) {
+  if (!path) return Promise.resolve(null);
+  const url = new URL(path, import.meta.url).href;
+  return imgCache[url] ||= (async () => {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      const dim = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = rej; i.src = data; });
+      return { data, ...dim };
+    } catch { return null; }
+  })();
+}
+
+/** Draws the invoice onto an existing jsPDF instance (separate from save so it can be tested headless). */
+export function drawInvoice(pdf, data, { logo, sig } = {}) {
+  const { doc: d, items, payments = [], biz = {}, client = {}, project } = data;
+  const cur = biz.currency || 'LKR';
+  const num = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 44, R = W - M;
+  const name = biz.business_name || 'StudioDesk';
+  const lines = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const wrap = (t, w, size, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); return pdf.splitTextToSize(t, w); };
+  const text = (t, x, y, { size = 9, bold = false, color = MUTED, align = 'left' } = {}) => {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color); pdf.text(t, x, y, { align });
+  };
+  const label = (t, x, y) => text(t, x, y, { size: 7, bold: true });
+  const topBar = () => { pdf.setFillColor(...NAVY); pdf.rect(0, 0, W, 8, 'F'); };
+  const footer = () => {
+    pdf.setDrawColor(...LINE); pdf.line(M, H - 62, R, H - 62);
+    const addr = lines(biz.address).map(l => l.replace(/[,\s]+$/, '')).join(', ');
+    text([name, addr, biz.phone && `Tel: ${biz.phone}`, biz.email].filter(Boolean).join('  |  '), W / 2, H - 48, { size: 7.5, align: 'center' });
+    text(BRANDING.thanks, W / 2, H - 30, { size: 8.5, bold: true, color: NAVY, align: 'center' });
+  };
+
+  // ---- header
+  topBar();
+  let nameX = M;
+  if (logo) { const lh = 52, lw = Math.min(110, lh * logo.w / logo.h), lhh = lw * logo.h / logo.w; pdf.addImage(logo.data, 'PNG', M, 28 + (lh - lhh) / 2, lw, lhh); nameX = M + lw + 22; }
+  text(name, nameX, 58, { size: 18, bold: true, color: NAVY });
+  if (BRANDING.tagline) text(BRANDING.tagline, nameX, 71, { size: 7.5 });
+  text('INVOICE', R, 60, { size: 30, bold: true, color: NAVY, align: 'right' });
+  text(data.number, R, 76, { size: 10, color: INK, align: 'right' });
+  pdf.setDrawColor(...NAVY); pdf.setLineWidth(0.8); pdf.line(M, 100, R, 100); pdf.setLineWidth(0.5);
+
+  // ---- from / bill to / meta
+  const y0 = 124, colB = 232, colC = 400;
+  label('FROM', M, y0);
+  text(name, M, y0 + 15, { size: 10, bold: true, color: INK });
+  const from = [...lines(biz.address), biz.phone && `Tel: ${biz.phone}`, biz.email].filter(Boolean).flatMap(l => wrap(l, colB - M - 20, 8.5));
+  text(from, M, y0 + 29, { size: 8.5 });
+  label('BILL TO', colB, y0);
+  const bt = wrap(client.name || '-', colC - colB - 14, 10, true);
+  text(bt, colB, y0 + 15, { size: 10, bold: true, color: INK });
+  const btY = y0 + 15 + bt.length * 12.5;
+  const billRest = [client.business_name && client.business_name !== client.name ? client.business_name : '', ...lines(client.address), client.email].filter(Boolean).flatMap(l => wrap(l, colC - colB - 14, 8.5));
+  text(billRest, colB, btY + 1, { size: 8.5 });
+  [['INVOICE DATE', fmtLong(d.issue_date)], ['TERMS', d.payment_terms || 'Due upon receipt'], ['CURRENCY', cur]].forEach(([l, v], i) => {
+    label(l, colC, y0 + i * 29); text(v, colC, y0 + 12 + i * 29, { size: 9.5, color: INK });
+  });
+  if (project) { label('PROJECT', colC, y0 + 87); text(pdf.splitTextToSize(project, R - colC), colC, y0 + 99, { size: 9.5, color: INK }); }
+
+  // ---- items
+  const startY = Math.max(y0 + 29 + from.length * 10.5, btY + billRest.length * 10.5 + 12, y0 + (project ? 120 : 92)) + 22;
+  const colW = { no: 36, qty: 44, rate: 88, amt: 92 }; colW.desc = R - M - colW.no - colW.qty - colW.rate - colW.amt;
+  pdf.autoTable({
+    startY,
+    head: [['NO', 'DESCRIPTION', 'QTY', 'RATE', 'AMOUNT']],
+    body: items.map((x, i) => [String(i + 1).padStart(2, '0'), '', String(Number(x.quantity)), num(x.unit_price), num(x.quantity * x.unit_price)]),
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 9, bottom: 9, left: 8, right: 8 }, textColor: INK, valign: 'top' },
+    headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5, cellPadding: { top: 7, bottom: 7, left: 8, right: 8 } },
+    columnStyles: { 0: { cellWidth: colW.no, textColor: MUTED }, 1: { cellWidth: colW.desc }, 2: { cellWidth: colW.qty, halign: 'right' }, 3: { cellWidth: colW.rate, halign: 'right' }, 4: { cellWidth: colW.amt, halign: 'right' } },
+    didParseCell: h => {
+      if (h.section === 'head' && h.column.index >= 2) h.cell.styles.halign = 'right';
+      if (h.section === 'body' && h.column.index === 1) {
+        const it = items[h.row.index], ls = lines(it.description);
+        const title = pdf.splitTextToSize(ls[0] || '-', colW.desc - 16);
+        const sub = ls.slice(1).flatMap(l => pdf.splitTextToSize(`•  ${l.replace(/^[•\-*]\s*/, '')}`, colW.desc - 24));
+        h.cell.custom = { title, sub };
+        h.cell.styles.minCellHeight = 18 + title.length * 12 + sub.length * 11 + (sub.length ? 4 : 0);
+      }
+    },
+    didDrawCell: h => {
+      if (h.section === 'body' && h.column.index === 1 && h.cell.custom) {
+        const { title, sub } = h.cell.custom, x = h.cell.x + 8; let y = h.cell.y + 18;
+        text(title, x, y, { size: 9.5, bold: true, color: INK }); y += title.length * 12 + 2;
+        if (sub.length) text(sub, x + 4, y + 3, { size: 8 });
+      }
+      if (h.section === 'body' && h.column.index === 4) { pdf.setDrawColor(...LINE); pdf.line(M, h.cell.y + h.cell.height, R, h.cell.y + h.cell.height); }
+    },
+    didDrawPage: () => topBar(),
+    margin: { left: M, right: M, top: 40, bottom: 80 }
+  });
+
+  // ---- payment details (left) + totals (right)
+  const need = 190;
+  let y = pdf.lastAutoTable.finalY + 26;
+  if (y + need > H - 80) { pdf.addPage(); topBar(); y = 50; }
+  const top = y, tx = W - M - 215, boxW = tx - M - 28;
+  const paid = payments.filter(p => p.verified).reduce((n, p) => n + Number(p.amount), 0);
+  const tax = Number(d.tax_rate) ? d.total - (d.subtotal - d.discount) : 0;
+  const due = d.status === 'Void' ? 0 : Math.max(0, d.total - paid);
+  let ty = top + 8;
+  const trow = (l, v, color = MUTED) => { text(l, tx, ty, { size: 9 }); text(v, R, ty, { size: 9, color, align: 'right' }); ty += 20; };
+  trow('Subtotal', num(d.subtotal), INK);
+  if (Number(d.discount)) trow('Discount', `(${num(d.discount)})`, RED);
+  if (tax) trow(`Tax (${Number(d.tax_rate)}%)`, num(tax), INK);
+  if (paid > 0) trow('Total', num(d.total), INK), trow('Paid', `(${num(paid)})`, INK);
+  ty += 2;
+  pdf.setFillColor(...NAVY); pdf.roundedRect(tx, ty, R - tx, 38, 3, 3, 'F');
+  text('TOTAL DUE', tx + 14, ty + 23, { size: 8, bold: true, color: [255, 255, 255] });
+  text(`${cur} ${num(due)}`, R - 14, ty + 24, { size: 14, bold: true, color: [255, 255, 255], align: 'right' });
+  ty += 38;
+
+  let bankH = 0;
+  if (biz.bank_details) {
+    const rows = [], notes = [];
+    lines(biz.bank_details).forEach(l => { const m = l.match(/^([^:]{1,28}):\s*(.+)$/); m ? rows.push([m[1], m[2]]) : notes.push(l); });
+    const noteL = notes.flatMap(l => pdf.splitTextToSize(l, boxW - 28));
+    bankH = 34 + rows.length * 18 + (noteL.length ? 14 + noteL.length * 11 : 0) + 8;
+    pdf.setFillColor(...BOX); pdf.roundedRect(M, top, boxW, bankH, 4, 4, 'F');
+    label('PAYMENT DETAILS', M + 14, top + 20);
+    let by = top + 40;
+    rows.forEach(([k, v]) => { text(k, M + 14, by, { size: 8.5 }); text(pdf.splitTextToSize(v, boxW - 100), M + 86, by, { size: 8.5, bold: true, color: INK }); by += 18; });
+    if (noteL.length) text(noteL, M + 14, by + 6, { size: 8 });
+  }
+  y = Math.max(ty, top + bankH);
+
+  if (d.notes) {
+    y += 22; label('NOTES', M, y);
+    const nl = pdf.splitTextToSize(d.notes, R - M); text(nl, M, y + 12, { size: 8.5, color: INK }); y += 12 + nl.length * 11;
+  }
+
+  // ---- signature
+  let sy = Math.max(y + 56, 560);
+  if (sy + 90 > H - 70) { pdf.addPage(); topBar(); sy = 140; }
+  if (sig) { const sh = 34, sw = Math.min(150, sh * sig.w / sig.h), shh = sw * sig.h / sig.w; pdf.addImage(sig.data, 'PNG', M + 2, sy - shh - 2, sw, shh); }
+  const lineW = 190;
+  pdf.setDrawColor(...INK); pdf.line(M, sy, M + lineW, sy);
+  label('AUTHORIZED SIGNATURE', M, sy + 13);
+  text(BRANDING.signatoryName, M, sy + 30, { size: 10, bold: true, color: INK });
+  text([BRANDING.signatoryTitle, name].filter(Boolean).flatMap(l => pdf.splitTextToSize(l, 230)), M, sy + 43, { size: 8.5 });
+  text(fmtLong(d.issue_date), colC, sy - 4, { size: 9.5, color: INK });
+  pdf.line(colC, sy, R, sy); label('DATE', colC, sy + 13);
+
+  // ---- footer + page numbers
+  const pages = pdf.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    pdf.setPage(i); footer();
+    if (pages > 1) text(`Page ${i} of ${pages}`, R, H - 30, { size: 8, align: 'right' });
+  }
+}
+
 /**
  * kind: 'invoice' | 'quotation'
  * data: { number, doc (row), items[], payments[], biz, client, project }
@@ -27,6 +190,12 @@ const fmtDate = d => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocal
 export async function downloadPDF(kind, data) {
   await ensureLibs();
   const { jsPDF } = window.jspdf;
+  if (kind === 'invoice') {
+    const [logo, sig] = await Promise.all([loadImage(BRANDING.logo), loadImage(BRANDING.signature)]);
+    const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+    drawInvoice(pdf, data, { logo, sig });
+    return pdf.save(`${data.number}${data.client?.name ? '-' + String(data.client.name).replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') : ''}.pdf`);
+  }
   const { doc: d, items, payments = [], biz = {}, client = {}, project } = data;
   const cur = biz.currency || 'LKR';
   const money = n => `${cur} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
