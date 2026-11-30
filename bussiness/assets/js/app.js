@@ -698,7 +698,7 @@ async function showBuilder(kind, preset = {}) {
   ]);
   const editing = preset.edit ? await one(isInv ? 'invoices' : 'quotations', '*', preset.edit) : null;
   if (preset.edit && !editing) throw new Error('Document not found.');
-  const editItems = editing ? await q(isInv ? 'invoice_items' : 'quotation_items', '*', r => r.eq(isInv ? 'invoice_id' : 'quotation_id', preset.edit).order('created_at')) : [];
+  const editItems = editing ? await q(isInv ? 'invoice_items' : 'quotation_items', '*', r => r.eq(isInv ? 'invoice_id' : 'quotation_id', preset.edit)) : [];
   const defTax = Number(state.biz.tax_rate || 0);
   const projectOptions = clientId => projects.filter(p => !clientId || p.client_id === clientId).map(p => `<option value="${p.id}">${h(p.title)}</option>`).join('');
   const lineRow = () => `<div class="line"><select class="field" data-service><option value="">Custom item</option>${services.map(sv => `<option value="${sv.id}">${h(sv.name)} · ${money(sv.unit_price)}</option>`).join('')}</select><input class="field" data-desc placeholder="Description"><input class="field" data-qty type="number" min="0.01" step="any" value="1" aria-label="Quantity"><input class="field" data-price type="number" min="0" step=".01" placeholder="0.00" aria-label="Unit price"><span class="line-total">${money(0)}</span><button type="button" class="icon-btn" data-remove-line title="Remove line">✕</button></div>`;
