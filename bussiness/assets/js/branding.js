@@ -13,6 +13,7 @@ export const BRANDING = {
 // Extra bank accounts you can pick when downloading an invoice PDF (admin invoice page).
 // "Default" always means whatever is saved in Settings > Bank / payment details.
 export const BANK_ACCOUNTS = [
-  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', signer: { name: 'H.H. Pamuda Himsara', title: '', noSig: true }, // noSig: leave the signature area blank for hand-signing
+  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', phone: '0760414720',
+    signer: { name: 'H.H. Pamuda Himsara', title: '', noSig: true }, // noSig: leave the signature area blank for hand-signing
     details: 'Account name: H.H.P. Himsara\nBank: Seylan Bank\nBranch: Matara\nAccount no.: 002030386666120\nContact no.: 0760414720' }
 ];

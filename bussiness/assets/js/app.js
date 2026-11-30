@@ -467,7 +467,7 @@ const ACTIONS = {
     const pick = document.getElementById('pay-acct')?.value || ''; try { localStorage.setItem('sd-pay-acct', pick); } catch (_) { /* ignore */ }
     const acct = BANK_ACCOUNTS.find(a => a.id === pick);
     const [i, items, payments] = await Promise.all([one('invoices', '*,clients(name,business_name,email,address),projects(title)', id), q('invoice_items', '*', r => r.eq('invoice_id', id)), q('payments', '*', r => r.eq('invoice_id', id))]);
-    await downloadPDF('invoice', { number: invNo(i), status: invStatus(i), doc: i, items, payments, biz: acct ? { ...state.biz, bank_details: acct.details } : state.biz, signer: acct?.signer, client: i.clients || {}, project: i.projects?.title });
+    await downloadPDF('invoice', { number: invNo(i), status: invStatus(i), doc: i, items, payments, biz: acct ? { ...state.biz, bank_details: acct.details, phone: acct.phone || state.biz.phone } : state.biz, signer: acct?.signer, client: i.clients || {}, project: i.projects?.title });
   },
   async 'pdf-client'(el) {
     const id = el.dataset.id; toast('Preparing client report…');
