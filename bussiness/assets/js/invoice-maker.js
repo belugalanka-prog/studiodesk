@@ -1,5 +1,5 @@
 // Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
-import { DEFAULTS, DEFAULT_PRESET_NAME } from './invoice-defaults.js';
+import { DEFAULTS, DEFAULT_PRESET_NAME, ACCOUNTS } from './invoice-defaults.js';
 
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 const DRAFT = 'sd-inv-draft', PRESETS = 'sd-inv-presets';
@@ -51,7 +51,13 @@ function paintTotals() {
 function paintAll() {
   document.querySelectorAll('[data-k]').forEach(el => { el.value = S[el.dataset.k] ?? ''; });
   $('#logo-img').src = S.logo || ''; $('#sig-img').src = S.signature || '';
-  paintItems(); paintTotals();
+  paintAcct(); paintItems(); paintTotals();
+}
+const ACCT_KEYS = ['accName', 'bank', 'branch', 'accNo', 'payNote'];
+function paintAcct() {
+  $('#acct').innerHTML = ACCOUNTS.map(a => `<option value="${a.id}">${a.label}</option>`).join('') + '<option value="custom">Custom (type details below)</option>';
+  const match = ACCOUNTS.find(a => ACCT_KEYS.every(k => (S[k] || '') === (a[k] || '')));
+  S.acctId = match ? match.id : 'custom'; $('#acct').value = S.acctId;
 }
 function paintPresets(sel) {
   const names = Object.keys(presets);
@@ -164,10 +170,18 @@ async function makePDF() {
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'acct') return;
   if (t.dataset.k) S[t.dataset.k] = t.type === 'number' ? Number(t.value) || 0 : t.value;
   else if (t.dataset.f) { const i = Number(t.closest('.item').dataset.i); S.items[i][t.dataset.f] = ['title', 'details'].includes(t.dataset.f) ? t.value : Number(t.value) || 0; }
   else return;
+  if (ACCT_KEYS.includes(t.dataset.k)) paintAcct();
   paintTotals(); saveDraft();
+});
+$('#acct').addEventListener('change', e => {
+  const a = ACCOUNTS.find(x => x.id === e.target.value); if (!a) { S.acctId = 'custom'; return; }
+  ACCT_KEYS.forEach(k => { S[k] = a[k] || ''; });
+  document.querySelectorAll('[data-k]').forEach(el => { if (ACCT_KEYS.includes(el.dataset.k)) el.value = S[el.dataset.k]; });
+  S.acctId = a.id; saveDraft();
 });
 for (const [inputId, key, imgId] of [['#logo-file', 'logo', '#logo-img'], ['#sig-file', 'signature', '#sig-img']]) {
   $(inputId).addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 1.5e6) { say('Image too large (max 1.5 MB).'); return; } S[key] = await fileToDataURL(f); $(imgId).src = S[key]; saveDraft(); e.target.value = ''; });

@@ -25,6 +25,7 @@ export const DEFAULTS = {
   }],
   discount: 15000,
   paid: 0,
+  acctId: 'priyantha',
   accName: 'H.H. Priyantha',
   bank: "People's Bank",
   branch: 'Uyanwatta',
@@ -37,3 +38,9 @@ export const DEFAULTS = {
   footerNote: 'Thank you for your business.'
 };
 export const DEFAULT_PRESET_NAME = 'Beluga Lanka – Pharmacy Owners Association';
+
+// Bank accounts you can choose from in "Payment details". Add more here if needed.
+export const ACCOUNTS = [
+  { id: 'priyantha', label: "H.H. Priyantha – People's Bank, Uyanwatta", accName: 'H.H. Priyantha', bank: "People's Bank", branch: 'Uyanwatta', accNo: '032-2-001-3-0018605', payNote: 'Please draw cheques in favour of "H.H. PRIYANTHA".' },
+  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', accName: 'H.H.P. Himsara', bank: 'Seylan Bank', branch: 'Matara', accNo: '002030386666120', payNote: '' }
+];
