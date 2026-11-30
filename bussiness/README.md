@@ -13,6 +13,8 @@ Static HTML/CSS/ES module application backed by Supabase (Auth, Postgres and pri
 
 ## Setup
 
+> **New: editing.** Run `supabase/edit-documents.sql` (after `upgrade.sql`). Invoices and quotations can now be edited after creation; clients, projects and tasks have Edit buttons too. See `EDITS.md`.
+
 > **New in v4 (run `supabase/features.sql` last, then read `BACKUP.md`):**
 > - Payment slips: clients upload a transfer slip on their invoice; you confirm it in one click (Payments page). Optional online payment link in Settings.
 > - Expenses page, profit & loss in Reports, monthly profit on the dashboard and in the monthly PDF.

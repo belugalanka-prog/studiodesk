@@ -203,7 +203,7 @@ async function projectsList() {
 }
 async function tasksList() {
   const rows = await q('project_tasks', '*,projects(title)', newest);
-  content(dataTable({ headers: ['TASK', 'PROJECT', 'DUE DATE', 'STATUS'], rows, placeholder: 'Search tasks…', status: r => r.completed ? 'Completed' : 'Open', search: r => [r.title, r.projects?.title].join(' '), row: r => `<tr><td class="name-cell">${h(r.title)}</td><td><a href="project-details.html?id=${r.project_id}">${h(r.projects?.title)}</a></td><td>${date(r.due_date)}</td><td>${taskButton(r)}</td></tr>` }));
+  content(dataTable({ headers: ['TASK', 'PROJECT', 'DUE DATE', 'STATUS', ''], rows, placeholder: 'Search tasks…', status: r => r.completed ? 'Completed' : 'Open', search: r => [r.title, r.projects?.title].join(' '), row: r => `<tr><td class="name-cell">${h(r.title)}</td><td><a href="project-details.html?id=${r.project_id}">${h(r.projects?.title)}</a></td><td>${date(r.due_date)}</td><td>${taskButton(r)}</td><td class="row-actions">${clientMode ? '' : `<button class="button" data-action="edit-task" data-id="${r.id}">Edit</button><button class="button danger" data-action="delete-task" data-id="${r.id}">Delete</button>`}</td></tr>` }));
 }
 const taskButton = r => clientMode ? `<span class="badge ${r.completed ? 'green' : 'orange'}">${r.completed ? 'Completed' : 'Open'}</span>` : `<button class="badge ${r.completed ? 'green' : 'orange'}" data-action="toggle-task" data-id="${r.id}" data-done="${r.completed}" title="Click to toggle">${r.completed ? 'Completed' : 'Open'}</button>`;
 async function quotationsList() {
@@ -276,7 +276,7 @@ async function clientDetails() {
   const c = id && await one('clients', '*', id);
   if (!c) { content(`<div class="panel empty">Client not found. ${back('clients.html', 'Back to clients')}</div>`); return; }
   setHead(c.name, c.business_name || 'Client details');
-  setAction(`${back('clients.html', 'Clients')}<button class="button" data-action="archive-client" data-id="${c.id}" data-archived="${!!c.archived_at}">${c.archived_at ? 'Restore client' : 'Archive client'}</button><button class="button" data-action="pdf-client" data-id="${c.id}">⬇ Client report</button><button class="button" data-create="quote" data-client="${c.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${c.id}">＋ Invoice</button><button class="button primary" data-create="project" data-client="${c.id}">＋ New project</button>`);
+  setAction(`${back('clients.html', 'Clients')}<button class="button" data-action="edit-client" data-id="${c.id}">✎ Edit client</button><button class="button" data-action="archive-client" data-id="${c.id}" data-archived="${!!c.archived_at}">${c.archived_at ? 'Restore client' : 'Archive client'}</button><button class="button" data-action="pdf-client" data-id="${c.id}">⬇ Client report</button><button class="button" data-create="quote" data-client="${c.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${c.id}">＋ Invoice</button><button class="button primary" data-create="project" data-client="${c.id}">＋ New project</button>`);
   const [projects, invoices, payments, links] = await Promise.all([q('projects', '*', r => r.eq('client_id', id).order('created_at', { ascending: false })), q('invoices', '*', r => r.eq('client_id', id).order('created_at', { ascending: false })), qAll('payments', 'invoice_id,amount,verified'), q('client_users', 'user_id,profiles(full_name,email)', r => r.eq('client_id', id))]);
   const { balance } = balances(invoices, payments);
   content(`<div class="grid-two">${panel('Contact', c.archived_at ? 'Archived' : 'Active client', `<div class="kvs">${kv('Email', h(c.email))}${kv('Phone', h(c.phone))}${kv('Business', h(c.business_name))}${kv('Address', h(c.address))}${kv('Registered', date(c.created_at))}</div>`)}${panel('Portal access', 'Let this client sign in to the client portal', `<div class="activity-list">${links.map(l => `<div class="activity"><span class="activity-dot"></span><span><b>${h(l.profiles?.full_name || l.profiles?.email)}</b><div class="sub-cell">${h(l.profiles?.email)}</div></span><button class="button danger small-btn" data-action="unlink" data-user="${l.user_id}" data-client="${id}">Remove</button></div>`).join('') || '<div class="empty">No portal account linked.</div>'}</div>${c.archived_at ? '' : `<div class="link-row"><button class="button primary" data-action="invite-client" data-client="${id}">✉ Send portal invite to ${h(c.email)}</button></div>`}<div class="link-row"><input class="field" id="link-email" type="email" placeholder="Registered user's email"><button class="button primary" data-action="link-account" data-client="${id}">Link account</button></div><p class="sub-cell">Use “Send portal invite”, or link an account you already created.</p>`)}</div>${panel('Projects', '', tableHTML(['PROJECT', 'STATUS', 'DEADLINE', 'PROGRESS'], projects.map(p => `<tr><td><a class="name-cell" href="project-details.html?id=${p.id}">${h(p.title)}</a></td><td>${badge(p.status)}</td><td>${date(p.deadline)}</td><td>${p.progress}%</td></tr>`).join(''), 'No projects for this client yet.'))}${panel('Invoices', '', tableHTML(['INVOICE', 'DUE', 'TOTAL', 'BALANCE', 'STATUS'], invoices.map(i => `<tr><td><a class="name-cell" href="invoice-details.html?id=${i.id}">${invNo(i)}</a></td><td>${date(i.due_date)}</td><td>${money(i.total)}</td><td>${i.status === 'Void' ? '—' : money(balance(i))}</td><td>${badge(invStatus(i))}</td></tr>`).join(''), 'No invoices for this client yet.'))}`);
@@ -287,7 +287,7 @@ async function projectDetails() {
   const listPage = clientMode ? 'client-projects.html' : 'projects.html';
   if (!p) { content(`<div class="panel empty">Project not found. ${back(listPage, 'Back to projects')}</div>`); return; }
   setHead(p.title, `P-${p.project_code} · ${p.clients?.name || ''}`);
-  setAction(back(listPage, 'Projects') + (clientMode ? `<button class="button primary" data-create="message" data-project="${p.id}">＋ New message</button>` : `<button class="button" data-create="quote" data-client="${p.client_id}" data-project="${p.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${p.client_id}" data-project="${p.id}">＋ Invoice</button><button class="button" data-create="task" data-project="${p.id}">＋ Task</button><button class="button" data-create="upload" data-project="${p.id}">＋ Files</button><button class="button primary" data-create="message" data-project="${p.id}">＋ Message</button>`));
+  setAction(back(listPage, 'Projects') + (clientMode ? `<button class="button primary" data-create="message" data-project="${p.id}">＋ New message</button>` : `<button class="button" data-action="edit-project" data-id="${p.id}">✎ Edit project</button><button class="button" data-create="quote" data-client="${p.client_id}" data-project="${p.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${p.client_id}" data-project="${p.id}">＋ Invoice</button><button class="button" data-create="task" data-project="${p.id}">＋ Task</button><button class="button" data-create="upload" data-project="${p.id}">＋ Files</button><button class="button primary" data-create="message" data-project="${p.id}">＋ Message</button>`));
   const [tasks, files, msgs, reviews] = await Promise.all([q('project_tasks', '*', r => r.eq('project_id', id).order('created_at')), q('project_files', '*', r => r.eq('project_id', id).order('created_at', { ascending: false })), q('messages', '*,profiles!sender_id(full_name)', r => r.eq('project_id', id).order('created_at', { ascending: false })).catch(() => q('messages', '*', r => r.eq('project_id', id).order('created_at', { ascending: false }))), safeQ('deliverable_reviews', '*', r => r.eq('project_id', id).order('created_at', { ascending: false }))]);
   const latest = {}; reviews.slice().reverse().forEach(rv => { if (rv.file_id) latest[rv.file_id] = rv; });
   const included = Number(p.included_revisions ?? 2), usedRounds = reviews.filter(rv => rv.decision === 'Changes requested').length, extra = Math.max(0, usedRounds - included);
@@ -303,7 +303,7 @@ async function invoiceDetails() {
   const [items, payments, biz, slips] = await Promise.all([q('invoice_items', '*', r => r.eq('invoice_id', id)), q('payments', '*', r => r.eq('invoice_id', id).order('paid_at')), supabase.from('business_settings').select('business_name,address,email,phone').eq('id', true).maybeSingle().then(r => r.data), safeQ('payment_slips', '*', r => r.eq('invoice_id', id).order('created_at', { ascending: false }))]);
   const paid = sum(payments.filter(p => p.verified), p => p.amount), bal = Math.max(0, Number(i.total) - paid);
   setHead(invNo(i), i.clients?.name || '');
-  setAction(back(listPage, 'Invoices') + `<button class="button primary" data-action="pdf-invoice" data-id="${i.id}">⬇ Download PDF</button><button class="button" data-action="print">Print</button>` + (clientMode ? '' : (i.status === 'Void' ? `<button class="button" data-action="reopen-invoice" data-id="${i.id}" data-paid="${paid}" data-total="${i.total}">Reopen</button>` : `<button class="button danger" data-action="void-invoice" data-id="${i.id}">Void</button>${bal > 0 ? `<button class="button" data-create="payment" data-invoice="${i.id}">＋ Record payment</button>` : ''}`)));
+  setAction(back(listPage, 'Invoices') + `<button class="button primary" data-action="pdf-invoice" data-id="${i.id}">⬇ Download PDF</button><button class="button" data-action="print">Print</button>` + (clientMode ? '' : (i.status === 'Void' ? `<button class="button" data-action="reopen-invoice" data-id="${i.id}" data-paid="${paid}" data-total="${i.total}">Reopen</button>` : `<button class="button" data-action="edit-invoice" data-id="${i.id}">✎ Edit invoice</button><button class="button danger" data-action="void-invoice" data-id="${i.id}">Void</button>${bal > 0 ? `<button class="button" data-create="payment" data-invoice="${i.id}">＋ Record payment</button>` : ''}`)));
   const owing = clientMode && bal > 0 && !['Paid', 'Void'].includes(i.status);
   const payHow = owing ? panel('How to pay', 'Pay by bank transfer, then upload your slip so we can confirm it quickly.', `${state.biz.bank_details ? `<p class="desc notes">${h(state.biz.bank_details)}</p>` : ''}<div class="head-actions">${isHttps(state.biz.payment_link) ? `<a class="button primary" href="${h(state.biz.payment_link)}" target="_blank" rel="noopener noreferrer">Pay online</a>` : ''}<button class="button ${isHttps(state.biz.payment_link) ? '' : 'primary'}" data-create="slip" data-invoice="${i.id}" data-amount="${bal}">⬆ Upload transfer slip</button></div>`) : '';
   const slipPanel = slips.length ? panel('Transfer slips', clientMode ? 'Slips you uploaded' : 'Uploaded by the client', tableHTML(['UPLOADED', 'AMOUNT', 'REFERENCE', 'STATUS', ''], slips.map(sl => `<tr><td>${date(sl.created_at)}</td><td>${money(sl.amount)}</td><td>${h(sl.reference || '—')}</td><td><span class="badge ${sl.status === 'Confirmed' ? 'green' : sl.status === 'Rejected' ? 'red' : 'orange'}" title="${h(sl.reviewer_note || '')}">${sl.status}</span>${sl.reviewer_note ? `<div class="sub-cell">${h(sl.reviewer_note)}</div>` : ''}</td><td class="row-actions">${slipButtons(sl)}</td></tr>`).join(''), '')) : '';
@@ -344,9 +344,9 @@ const FORMS = {
 };
 
 const SUBMIT = {
-  async client(d) { d.email = d.email.toLowerCase(); must(await supabase.from('clients').insert(clean(d))); },
-  async project(d) { const row = clean(d); row.agreed_price = Number(d.agreed_price || 0); must(await supabase.from('projects').insert(row)); },
-  async task(d) { must(await supabase.from('project_tasks').insert(clean(d))); },
+  async client(d, form, preset) { d.email = d.email.toLowerCase(); must(preset.id ? await supabase.from('clients').update(clean(d)).eq('id', preset.id) : await supabase.from('clients').insert(clean(d))); },
+  async project(d, form, preset) { const row = clean(d); row.agreed_price = Number(d.agreed_price || 0); must(preset.id ? await supabase.from('projects').update(row).eq('id', preset.id) : await supabase.from('projects').insert(row)); },
+  async task(d, form, preset) { must(preset.id ? await supabase.from('project_tasks').update(clean(d)).eq('id', preset.id) : await supabase.from('project_tasks').insert(clean(d))); },
   async payment(d, form) {
     const amount = Number(d.amount), balance = Number(form.querySelector('[name=invoice_id] option:checked')?.dataset.balance ?? Infinity);
     if (!(amount > 0)) throw new Error('Enter an amount greater than zero.');
@@ -438,7 +438,7 @@ function showModal(kind, preset = {}) {
   const spec = FORMS[kind]; if (!spec) return;
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `<form class="modal"><h2>${spec.title}</h2><div class="form-grid">${spec.fields()}</div><div class="form-error" role="alert"></div><div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button type="submit" class="button primary">Save</button></div></form>`;
+  backdrop.innerHTML = `<form class="modal"><h2>${preset.id && /^(Add|Create|New) /.test(spec.title) ? spec.title.replace(/^(Add|Create|New) /, 'Edit ') : spec.title}</h2><div class="form-grid">${spec.fields()}</div><div class="form-error" role="alert"></div><div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button type="submit" class="button primary">Save</button></div></form>`;
   document.body.append(backdrop);
   backdrop.addEventListener('click', e => { if (e.target === backdrop || e.target.closest('[data-close]')) backdrop.remove(); });
   populateSelects(backdrop, preset).catch(e => toast(e.message));
@@ -509,6 +509,12 @@ const ACTIONS = {
   async 'respond-quote'(el) { const accept = el.dataset.accept === 'true'; if (!confirm(accept ? 'Accept this quotation?' : 'Decline this quotation?')) return; const { error } = await supabase.rpc('respond_quotation', { p_id: el.dataset.id, p_accept: accept }); if (error) throw error; toast(accept ? 'Quotation accepted' : 'Quotation declined'); await refresh(); },
   'convert-quote'(el) { showModal('convert', { quote: el.dataset.id }); },
   async 'delete-quote'(el) { if (!confirm('Delete this draft quotation?')) return; const { data, error } = await supabase.from('quotations').delete().eq('id', el.dataset.id).eq('status', 'Draft').select('id'); if (error) throw error; if (!data?.length) return toast('Only draft quotations can be deleted.'); location.href = 'quotations.html'; },
+  async 'edit-invoice'(el) { await showBuilder('invoice', { edit: el.dataset.id }); },
+  async 'edit-quote'(el) { await showBuilder('quote', { edit: el.dataset.id }); },
+  async 'edit-client'(el) { const c = await one('clients', '*', el.dataset.id); if (c) showModal('client', { id: c.id, values: { name: c.name, business_name: c.business_name, email: c.email, phone: c.phone, address: c.address } }); },
+  async 'edit-project'(el) { const p = await one('projects', '*', el.dataset.id); if (p) showModal('project', { id: p.id, client_id: p.client_id, values: { title: p.title, category: p.category, deadline: p.deadline, agreed_price: p.agreed_price, priority: p.priority, description: p.description } }); },
+  async 'edit-task'(el) { const t = await one('project_tasks', '*', el.dataset.id); if (t) showModal('task', { id: t.id, project_id: t.project_id, values: { title: t.title, due_date: t.due_date } }); },
+  async 'delete-task'(el) { if (!confirm('Delete this task?')) return; must(await supabase.from('project_tasks').delete().eq('id', el.dataset.id)); toast('Task deleted'); await refresh(); },
   'edit-service'(el) { const d = el.dataset; showModal('service', { id: d.id, values: { name: d.name, description: d.description, unit_price: d.price, active: d.active === 'true' } }); },
   async 'toggle-service'(el) { must(await supabase.from('services').update({ active: el.dataset.active !== 'true' }).eq('id', el.dataset.id)); await refresh(); },
   async 'add-checklist'(el) {
@@ -690,13 +696,16 @@ async function showBuilder(kind, preset = {}) {
     q('projects', 'id,title,client_id,agreed_price', r => r.order('created_at', { ascending: false })),
     q('services', '*', r => r.eq('active', true).order('name'))
   ]);
+  const editing = preset.edit ? await one(isInv ? 'invoices' : 'quotations', '*', preset.edit) : null;
+  if (preset.edit && !editing) throw new Error('Document not found.');
+  const editItems = editing ? await q(isInv ? 'invoice_items' : 'quotation_items', '*', r => r.eq(isInv ? 'invoice_id' : 'quotation_id', preset.edit).order('created_at')) : [];
   const defTax = Number(state.biz.tax_rate || 0);
   const projectOptions = clientId => projects.filter(p => !clientId || p.client_id === clientId).map(p => `<option value="${p.id}">${h(p.title)}</option>`).join('');
   const lineRow = () => `<div class="line"><select class="field" data-service><option value="">Custom item</option>${services.map(sv => `<option value="${sv.id}">${h(sv.name)} · ${money(sv.unit_price)}</option>`).join('')}</select><input class="field" data-desc placeholder="Description"><input class="field" data-qty type="number" min="0.01" step="any" value="1" aria-label="Quantity"><input class="field" data-price type="number" min="0" step=".01" placeholder="0.00" aria-label="Unit price"><span class="line-total">${money(0)}</span><button type="button" class="icon-btn" data-remove-line title="Remove line">✕</button></div>`;
   const presets = isInv ? DUE_PRESETS : VALID_PRESETS, defDays = isInv ? '14' : '14';
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `<form class="modal wide"><h2>${isInv ? 'New invoice' : 'New quotation'}</h2>
+  backdrop.innerHTML = `<form class="modal wide"><h2>${editing ? (isInv ? 'Edit ' + invNo(editing) : 'Edit ' + qNo(editing)) : (isInv ? 'New invoice' : 'New quotation')}</h2>
     <div class="form-grid">
       <label>Client<select class="field" name="client_id" required><option value="">Choose a client</option>${clients.map(c => `<option value="${c.id}">${h(c.name)}</option>`).join('')}</select></label>
       <label>Project<select class="field" name="project_id"><option value="">No project linked</option>${projectOptions('')}</select></label>
@@ -713,7 +722,7 @@ async function showBuilder(kind, preset = {}) {
     </div>
     <div class="builder-totals" id="builder-totals"></div>
     <div class="form-error" role="alert"></div>
-    <div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button type="submit" class="button primary">${isInv ? 'Create invoice' : 'Create quotation'}</button></div></form>`;
+    <div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button type="submit" class="button primary">${editing ? 'Save changes' : (isInv ? 'Create invoice' : 'Create quotation')}</button></div></form>`;
   document.body.append(backdrop);
   backdrop.addEventListener('click', e => { if (e.target === backdrop || e.target.closest('[data-close]')) backdrop.remove(); });
   const form = backdrop.querySelector('form'), linesEl = form.querySelector('.lines'), err = form.querySelector('.form-error');
@@ -751,8 +760,18 @@ async function showBuilder(kind, preset = {}) {
     const rm = e.target.closest('[data-remove-line]');
     if (rm) { if (linesEl.children.length > 1) rm.closest('.line').remove(); else rm.closest('.line').querySelectorAll('input').forEach(i => { i.value = i.matches('[data-qty]') ? 1 : ''; }); rm.closest('.line').querySelector('[data-service]').value = ''; recalc(); }
   });
-  if (preset.client_id) setClient(preset.client_id);
-  if (preset.project_id) { projectSel.value = preset.project_id; onProject(); }
+  if (editing) {
+    setClient(editing.client_id); projectSel.value = editing.project_id || '';
+    linesEl.innerHTML = '';
+    (editItems.length ? editItems : [{}]).forEach(it => {
+      linesEl.insertAdjacentHTML('beforeend', lineRow()); const l = linesEl.lastElementChild;
+      l.querySelector('[data-desc]').value = it.description || ''; l.querySelector('[data-qty]').value = it.quantity ?? 1; l.querySelector('[data-price]').value = it.unit_price ?? '';
+    });
+    dateInput.value = (isInv ? editing.due_date : editing.valid_until) || ''; daysSel.value = '';
+    if (isInv) form.elements.payment_terms.value = editing.payment_terms || '';
+    form.elements.notes.value = editing.notes || ''; form.elements.discount.value = Number(editing.discount) || ''; form.elements.tax_rate.value = Number(editing.tax_rate) || 0;
+  } else if (preset.client_id) setClient(preset.client_id);
+  if (!editing && preset.project_id) { projectSel.value = preset.project_id; onProject(); }
   if (preset.extra && isInv) {
     const sv = services.find(x => x.name === 'Additional revision round'), first = linesEl.querySelector('.line');
     first.querySelector('[data-desc]').value = 'Additional revision round'; first.querySelector('[data-qty]').value = preset.extra;
@@ -772,11 +791,15 @@ async function showBuilder(kind, preset = {}) {
       const { total } = recalc(); if (!(total > 0)) throw new Error('The total must be above zero.');
       save.disabled = true; save.textContent = 'Saving…';
       const base = { p_client: clientSel.value, p_project: projectSel.value || null, p_items: items, p_discount: Number(form.elements.discount.value || 0), p_tax_rate: Number(form.elements.tax_rate.value || 0), p_notes: form.elements.notes.value.trim() || null };
-      const { data, error } = isInv
+      const edit = editing ? { p_id: editing.id } : {};
+      const { data, error } = editing
+        ? (isInv ? await supabase.rpc('update_invoice', { ...edit, ...base, p_due: dateInput.value, p_terms: form.elements.payment_terms.value.trim() || null })
+                 : await supabase.rpc('update_quotation', { ...edit, ...base, p_valid_until: dateInput.value || null }))
+        : isInv
         ? await supabase.rpc('create_invoice', { ...base, p_due: dateInput.value, p_terms: form.elements.payment_terms.value.trim() || null })
         : await supabase.rpc('create_quotation', { ...base, p_valid_until: dateInput.value || null });
       if (error) throw error;
-      toast(isInv ? 'Invoice created' : 'Quotation created');
+      toast(editing ? 'Changes saved' : (isInv ? 'Invoice created' : 'Quotation created'));
       location.href = `${isInv ? 'invoice' : 'quotation'}-details.html?id=${data.id}`;
     } catch (error) { err.textContent = error.message; save.disabled = false; save.textContent = label; }
   });
@@ -798,6 +821,7 @@ async function quotationDetails() {
   if (clientMode) {
     if (x.status === 'Sent' && !expired) actions += btn('respond-quote', 'Decline', 'data-accept="false"', 'danger') + btn('respond-quote', 'Accept quotation', 'data-accept="true"', 'primary');
   } else {
+    if (!live) actions += btn('edit-quote', '✎ Edit quotation');
     if (x.status === 'Draft') actions += btn('quote-status', 'Mark as sent', 'data-status="Sent"') + btn('delete-quote', 'Delete', '', 'danger');
     if (x.status === 'Sent' && !expired) actions += btn('quote-status', 'Mark declined', 'data-status="Declined"') + btn('quote-status', 'Mark accepted', 'data-status="Accepted"');
     if (live) actions += `<a class="button" href="invoice-details.html?id=${live.id}">View ${invNo(live)}</a>`;
