@@ -34,13 +34,13 @@ export const DEFAULTS = {
   notes: '',
   signDate: '2025-12-15',
   signName: 'Priyantha Heenpella',
-  signTitle: 'Former News Manager / News Presenter\nBeluga Lanka',
+  signTitle: 'Former News Manager / News Presenter - Rhythem FM & TNL Radio Networks (Pvt) Ltd\nBeluga Lanka',
   footerNote: 'Thank you for your business.'
 };
 export const DEFAULT_PRESET_NAME = 'Beluga Lanka – Pharmacy Owners Association';
 
 // Bank accounts you can choose from in "Payment details". Add more here if needed.
 export const ACCOUNTS = [
-  { id: 'priyantha', label: "H.H. Priyantha – People's Bank, Uyanwatta", accName: 'H.H. Priyantha', bank: "People's Bank", branch: 'Uyanwatta', accNo: '032-2-001-3-0018605', payNote: 'Please draw cheques in favour of "H.H. PRIYANTHA".' },
-  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', accName: 'H.H.P. Himsara', bank: 'Seylan Bank', branch: 'Matara', accNo: '002030386666120', payNote: '' }
+  { id: 'priyantha', label: "H.H. Priyantha – People's Bank, Uyanwatta", accName: 'H.H. Priyantha', bank: "People's Bank", branch: 'Uyanwatta', accNo: '032-2-001-3-0018605', payNote: 'Please draw cheques in favour of "H.H. PRIYANTHA".', signName: 'Priyantha Heenpella', signTitle: 'Former News Manager / News Presenter - Rhythem FM & TNL Radio Networks (Pvt) Ltd\nBeluga Lanka', signImg: true },
+  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', accName: 'H.H.P. Himsara', bank: 'Seylan Bank', branch: 'Matara', accNo: '002030386666120', payNote: 'Contact no.: 0760414720', signName: 'H.H. Pamuda Himsara', signTitle: 'Beluga Lanka', signImg: false }
 ];

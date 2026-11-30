@@ -170,8 +170,8 @@ export function drawInvoice(pdf, data, { logo, sig } = {}) {
   const lineW = 190;
   pdf.setDrawColor(...INK); pdf.line(M, sy, M + lineW, sy);
   label('AUTHORIZED SIGNATURE', M, sy + 13);
-  text(BRANDING.signatoryName, M, sy + 30, { size: 10, bold: true, color: INK });
-  text([BRANDING.signatoryTitle, name].filter(Boolean).flatMap(l => pdf.splitTextToSize(l, 230)), M, sy + 43, { size: 8.5 });
+  text(data.signer?.name ?? BRANDING.signatoryName, M, sy + 30, { size: 10, bold: true, color: INK });
+  text([data.signer ? data.signer.title : BRANDING.signatoryTitle, name].filter(Boolean).flatMap(l => pdf.splitTextToSize(l, 230)), M, sy + 43, { size: 8.5 });
   text(fmtLong(d.issue_date), colC, sy - 4, { size: 9.5, color: INK });
   pdf.line(colC, sy, R, sy); label('DATE', colC, sy + 13);
 
@@ -193,7 +193,7 @@ export async function downloadPDF(kind, data) {
   if (kind === 'invoice') {
     const [logo, sig] = await Promise.all([loadImage(BRANDING.logo), loadImage(BRANDING.signature)]);
     const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
-    drawInvoice(pdf, data, { logo, sig });
+    drawInvoice(pdf, data, { logo, sig: data.signer?.noSig ? null : sig });
     return pdf.save(`${data.number}${data.client?.name ? '-' + String(data.client.name).replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') : ''}.pdf`);
   }
   const { doc: d, items, payments = [], biz = {}, client = {}, project } = data;

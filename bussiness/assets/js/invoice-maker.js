@@ -177,10 +177,13 @@ document.addEventListener('input', e => {
   if (ACCT_KEYS.includes(t.dataset.k)) paintAcct();
   paintTotals(); saveDraft();
 });
-$('#acct').addEventListener('change', e => {
+$('#acct').addEventListener('change', async e => {
   const a = ACCOUNTS.find(x => x.id === e.target.value); if (!a) { S.acctId = 'custom'; return; }
   ACCT_KEYS.forEach(k => { S[k] = a[k] || ''; });
   document.querySelectorAll('[data-k]').forEach(el => { if (ACCT_KEYS.includes(el.dataset.k)) el.value = S[el.dataset.k]; });
+  S.signName = a.signName; S.signTitle = a.signTitle; S.signature = a.signImg ? await toDataURL(DEFAULTS.signatureUrl) : '';
+  document.querySelectorAll('[data-k=signName],[data-k=signTitle]').forEach(el => { el.value = S[el.dataset.k]; });
+  if (S.signature) $('#sig-img').src = S.signature; else $('#sig-img').removeAttribute('src');
   S.acctId = a.id; saveDraft();
 });
 for (const [inputId, key, imgId] of [['#logo-file', 'logo', '#logo-img'], ['#sig-file', 'signature', '#sig-img']]) {
