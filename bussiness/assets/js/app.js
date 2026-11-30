@@ -1,6 +1,9 @@
 import { supabase } from './supabase.js';
 import { requireUser, money, date, toast, escapeHTML as h, logActivity, setCurrency } from './common.js';
 import { downloadPDF, downloadClientReport, downloadMonthlyReport } from './pdf.js';
+import { BANK_ACCOUNTS } from './branding.js';
+const acctPick = () => { try { return localStorage.getItem('sd-pay-acct') || ''; } catch (_) { return ''; } };
+const acctSelect = () => `<select class="field" id="pay-acct" style="width:auto" aria-label="Pay to account" title="Bank account printed on the PDF"><option value="">Pay to: Default (Settings)</option>${BANK_ACCOUNTS.map(a => `<option value="${a.id}" ${acctPick() === a.id ? 'selected' : ''}>Pay to: ${h(a.label)}</option>`).join('')}</select>`;
 import { downloadCSV } from './csv.js';
 
 /* ---------- setup ---------- */
@@ -303,7 +306,7 @@ async function invoiceDetails() {
   const [items, payments, biz, slips] = await Promise.all([q('invoice_items', '*', r => r.eq('invoice_id', id)), q('payments', '*', r => r.eq('invoice_id', id).order('paid_at')), supabase.from('business_settings').select('business_name,address,email,phone').eq('id', true).maybeSingle().then(r => r.data), safeQ('payment_slips', '*', r => r.eq('invoice_id', id).order('created_at', { ascending: false }))]);
   const paid = sum(payments.filter(p => p.verified), p => p.amount), bal = Math.max(0, Number(i.total) - paid);
   setHead(invNo(i), i.clients?.name || '');
-  setAction(back(listPage, 'Invoices') + `<button class="button primary" data-action="pdf-invoice" data-id="${i.id}">⬇ Download PDF</button><button class="button" data-action="print">Print</button>` + (clientMode ? '' : (i.status === 'Void' ? `<button class="button" data-action="reopen-invoice" data-id="${i.id}" data-paid="${paid}" data-total="${i.total}">Reopen</button>` : `<button class="button" data-action="edit-invoice" data-id="${i.id}">✎ Edit invoice</button><button class="button danger" data-action="void-invoice" data-id="${i.id}">Void</button>${bal > 0 ? `<button class="button" data-create="payment" data-invoice="${i.id}">＋ Record payment</button>` : ''}`)));
+  setAction(back(listPage, 'Invoices') + `<button class="button primary" data-action="pdf-invoice" data-id="${i.id}">⬇ Download PDF</button>${clientMode ? '' : acctSelect()}<button class="button" data-action="print">Print</button>` + (clientMode ? '' : (i.status === 'Void' ? `<button class="button" data-action="reopen-invoice" data-id="${i.id}" data-paid="${paid}" data-total="${i.total}">Reopen</button>` : `<button class="button" data-action="edit-invoice" data-id="${i.id}">✎ Edit invoice</button><button class="button danger" data-action="void-invoice" data-id="${i.id}">Void</button>${bal > 0 ? `<button class="button" data-create="payment" data-invoice="${i.id}">＋ Record payment</button>` : ''}`)));
   const owing = clientMode && bal > 0 && !['Paid', 'Void'].includes(i.status);
   const payHow = owing ? panel('How to pay', 'Pay by bank transfer, then upload your slip so we can confirm it quickly.', `${state.biz.bank_details ? `<p class="desc notes">${h(state.biz.bank_details)}</p>` : ''}<div class="head-actions">${isHttps(state.biz.payment_link) ? `<a class="button primary" href="${h(state.biz.payment_link)}" target="_blank" rel="noopener noreferrer">Pay online</a>` : ''}<button class="button ${isHttps(state.biz.payment_link) ? '' : 'primary'}" data-create="slip" data-invoice="${i.id}" data-amount="${bal}">⬆ Upload transfer slip</button></div>`) : '';
   const slipPanel = slips.length ? panel('Transfer slips', clientMode ? 'Slips you uploaded' : 'Uploaded by the client', tableHTML(['UPLOADED', 'AMOUNT', 'REFERENCE', 'STATUS', ''], slips.map(sl => `<tr><td>${date(sl.created_at)}</td><td>${money(sl.amount)}</td><td>${h(sl.reference || '—')}</td><td><span class="badge ${sl.status === 'Confirmed' ? 'green' : sl.status === 'Rejected' ? 'red' : 'orange'}" title="${h(sl.reviewer_note || '')}">${sl.status}</span>${sl.reviewer_note ? `<div class="sub-cell">${h(sl.reviewer_note)}</div>` : ''}</td><td class="row-actions">${slipButtons(sl)}</td></tr>`).join(''), '')) : '';
@@ -461,8 +464,10 @@ function showModal(kind, preset = {}) {
 const ACTIONS = {
   async 'pdf-invoice'(el) {
     const id = el.dataset.id; toast('Preparing PDF…');
+    const pick = document.getElementById('pay-acct')?.value || ''; try { localStorage.setItem('sd-pay-acct', pick); } catch (_) { /* ignore */ }
+    const acct = BANK_ACCOUNTS.find(a => a.id === pick);
     const [i, items, payments] = await Promise.all([one('invoices', '*,clients(name,business_name,email,address),projects(title)', id), q('invoice_items', '*', r => r.eq('invoice_id', id)), q('payments', '*', r => r.eq('invoice_id', id))]);
-    await downloadPDF('invoice', { number: invNo(i), status: invStatus(i), doc: i, items, payments, biz: state.biz, client: i.clients || {}, project: i.projects?.title });
+    await downloadPDF('invoice', { number: invNo(i), status: invStatus(i), doc: i, items, payments, biz: acct ? { ...state.biz, bank_details: acct.details } : state.biz, client: i.clients || {}, project: i.projects?.title });
   },
   async 'pdf-client'(el) {
     const id = el.dataset.id; toast('Preparing client report…');

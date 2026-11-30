@@ -9,3 +9,9 @@ export const BRANDING = {
   signatoryTitle: 'Former News Manager / News Presenter',
   thanks: 'Thank you for your business.'
 };
+
+// Extra bank accounts you can pick when downloading an invoice PDF (admin invoice page).
+// "Default" always means whatever is saved in Settings > Bank / payment details.
+export const BANK_ACCOUNTS = [
+  { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', details: 'Account name: H.H.P. Himsara\nBank: Seylan Bank\nBranch: Matara\nAccount no.: 002030386666120' }
+];
