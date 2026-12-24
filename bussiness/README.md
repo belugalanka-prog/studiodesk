@@ -11,7 +11,37 @@ Static HTML/CSS/ES module application backed by Supabase (Auth, Postgres and pri
 - `supabase/schema.sql`: schema, indexes, triggers, RLS policies and private bucket
 - `supabase/functions/`: privileged invoice numbering and payment recording
 
-## Several businesses (newest update)
+## Service discounts (newest update)
+
+Every service line on a quotation or invoice can have its own discount, typed as an amount (`500`) or a percentage (`10%`). The discount on the total is still there and comes off after them.
+
+**To add it to a site that is already running:** Supabase → SQL Editor → run all of `supabase/service-discounts.sql` (after `brands.sql`), then upload the site files. It is safe to run twice, and existing totals do not change. Until it has been run, the discount box on each service stays hidden.
+
+- The amount of each line, and the subtotal, are shown after the service discounts.
+- The discount column only appears on documents that have a service discount.
+- A percentage follows the quantity and price when you edit the line. An amount is taken off the whole line, not off each unit.
+- If you run `brands.sql` or `edit-documents.sql` again, run `service-discounts.sql` once more afterwards.
+- The phone app shows the right totals but not the service discounts, and asks you to edit those documents on the website.
+
+## Client documents
+
+The **Documents** page (also reachable from a client or project with "＋ Document") makes eight documents as PDFs in the chosen business's look: client information form, quotation / proposal, scope of work, service agreement, terms and conditions, non-disclosure agreement, advance payment invoice and social media access form.
+
+**To add it to a site that is already running:**
+
+1. Supabase → SQL Editor → run `supabase/brands.sql` first if you have not, then all of `supabase/documents.sql`. Both are safe to run twice.
+2. Upload the site files. Without step 1 the page still fills in and downloads documents, but cannot save them.
+
+**How it works**
+
+- Names, addresses, prices, bank details and numbers come from the client, project, newest quotation and invoice, and from the client's earlier documents. Everything can be changed before downloading.
+- Anything left empty is printed as a line to write on, so each one also works as a blank form.
+- Saved documents get a number such as TAN-SA-0005. Only admins can open them; clients get the PDF you send.
+- The advance payment invoice is a printed request. Keep the real invoice, and record the payment, on the Invoices page.
+- To change the starting text, edit `assets/js/documents.js`. The legal texts are a starting point: have a lawyer check them.
+- PDFs print Latin letters only (no Sinhala, Tamil or emoji).
+
+## Several businesses
 
 **To update a site that is already running:**
 
@@ -32,7 +62,7 @@ If the site goes up before step 2 it still works with one business and shows a r
 - Add `?brand=tangent` to `enquiry.html`, `login.html` or `client-login.html` for that business's look. The Businesses page has buttons that copy these links.
 - One currency is shared by all businesses (Settings).
 
-**SQL order for a new database:** `schema`, `fixes`, `upgrade`, `security`, `features`, `bugfixes`, `messages`, `autolink`, `edit-documents`, `beluga-lanka`, then `brands` last. Do not run an older file again after `brands.sql`; if you do, run `brands.sql` once more.
+**SQL order for a new database:** `schema`, `fixes`, `upgrade`, `security`, `features`, `bugfixes`, `messages`, `autolink`, `edit-documents`, `beluga-lanka`, `brands`, `documents`, then `service-discounts` last. Do not run an older file again after `brands.sql`; if you do, run `brands.sql` once more.
 
 ## Setup
 

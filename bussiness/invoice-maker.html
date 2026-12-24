@@ -33,11 +33,11 @@
     <label class="wide">Client address<textarea data-k="billAddress" rows="2"></textarea></label>
   </div></section>
   <section class="card"><h2>Items</h2>
-    <div class="items-head"><span>No</span><span>Description</span><span>Qty</span><span>Rate</span><span>Amount</span><span></span></div>
+    <div class="items-head"><span>No</span><span>Description</span><span>Qty</span><span>Rate</span><span>Discount</span><span>Amount</span><span></span></div>
     <div id="items"></div>
     <button type="button" data-act="add-item">＋ Add row</button>
     <div class="totals">
-      <label>Discount (shown as a deduction)<input data-k="discount" type="number" min="0" step="0.01"></label>
+      <label>Discount on the total (shown as a deduction)<input data-k="discount" type="number" min="0" step="0.01"></label>
       <label>Amount already paid (optional)<input data-k="paid" type="number" min="0" step="0.01"></label>
       <div><span>Subtotal</span><b id="t-sub">0.00</b></div>
       <div><span>Total due</span><b id="t-grand">0.00</b></div>

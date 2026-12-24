@@ -1,9 +1,11 @@
 import { supabase } from './supabase.js';
 import { requireUser, signOut, money, date, toast, escapeHTML as h, setCurrency } from './common.js';
-import { downloadPDF, downloadClientReport, downloadMonthlyReport } from './pdf.js';
+import { downloadPDF, downloadClientReport, downloadMonthlyReport, downloadDocument, unprintable } from './pdf.js';
+import { DOCS, DOC_STATUSES, fieldsOf, prefill, printable } from './documents.js';
 import { BANK_ACCOUNTS } from './branding.js';
 import { downloadCSV } from './csv.js';
 import { icon } from './icons.js';
+import { lineNet, lineOff, percentOf, readDiscount } from './line-discount.js';
 import { ALL, BUILT_IN, FONTS, COLOR_FIELDS, applyLook, asset, cacheBrands, cachedBrands, contrast, cssVars, fontVars, fontsHref, fontsOf, forgetBrands, isDark, isHex, logoHTML, markHTML, onColor, palette, saveActive, savedActive, saveSlug, tokens } from './brands.js';
 
 /* ---------- setup ---------- */
@@ -26,7 +28,7 @@ const EXPORT_RANGES = [['all', 'All time'], ['month', 'This month'], ['last', 'L
 
 const navAdmin = [
   ['', [['Dashboard', 'dashboard.html', 'home'], ['Calendar', 'calendar.html', 'calendar'], ['Messages', 'messages.html', 'messages']]],
-  ['WORK', [['Clients', 'clients.html', 'clients'], ['Projects', 'projects.html', 'projects'], ['Tasks', 'tasks.html', 'tasks'], ['Files', 'files.html', 'files']]],
+  ['WORK', [['Clients', 'clients.html', 'clients'], ['Projects', 'projects.html', 'projects'], ['Tasks', 'tasks.html', 'tasks'], ['Files', 'files.html', 'files'], ['Documents', 'documents.html', 'quote']]],
   ['MONEY', [['Quotations', 'quotations.html', 'quote'], ['Invoices', 'invoices.html', 'invoice'], ['Payments', 'payments.html', 'payments'], ['Expenses', 'expenses.html', 'expenses'], ['Services', 'services.html', 'services'], ['Reports', 'reports.html', 'reports']]],
   ['SET UP', [['Businesses', 'businesses.html', 'business'], ['Settings', 'settings.html', 'settings'], ['Audit log', 'audit.html', 'audit']]]
 ];
@@ -51,6 +53,7 @@ const VIEWS = {
   'invoice-details': { title: 'Invoice', sub: 'Line items, payments and balance.', render: () => invoiceDetails() },
   payments: { title: 'Payments', sub: 'Review verified receipts and payment history.', action: ['＋ Record payment', 'payment'], export: 'payments', render: () => paymentsList() },
   files: { title: 'Files', sub: 'Project assets and client approved deliverables.', action: ['＋ Upload files', 'upload'], render: () => filesList() },
+  documents: { title: 'Documents', sub: 'Agreements, proposals and forms for your clients, in your business’s look.', render: () => documentsView() },
   messages: { title: 'Messages', sub: 'Project conversations in one place.', action: ['＋ New message', 'message'], render: () => messagesList() },
   expenses: { title: 'Expenses', sub: 'Equipment, freelancers, software and other costs.', action: ['＋ Add expense', 'expense'], export: 'expenses', render: () => expensesList() },
   calendar: { title: 'Calendar', sub: 'Deadlines, shoots, tasks and invoices due.', render: () => calendarView() },
@@ -134,7 +137,7 @@ async function one(table, cols, id) {
   return data;
 }
 // Adds "only the active business" to a query. Tasks, files and messages follow their project; payments and slips their invoice.
-const OWN_BRAND = ['projects', 'quotations', 'invoices', 'expenses', 'events'];
+const OWN_BRAND = ['projects', 'quotations', 'invoices', 'expenses', 'events', 'documents'];
 const VIA_BRAND = { project_tasks: 'projects', project_files: 'projects', messages: 'projects', payments: 'invoices', payment_slips: 'invoices' };
 function scoped(run, table, cols = '*', mod = r => r) {
   const id = state.active.id;
@@ -377,7 +380,7 @@ async function clientDetails() {
   const c = id && await one('clients', '*', id);
   if (!c) { content(`<div class="panel empty">Client not found. ${back('clients.html', 'Back to clients')}</div>`); return; }
   setHead(c.name, c.business_name || 'Client details');
-  setAction(`${back('clients.html', 'Clients')}<button class="button" data-action="edit-client" data-id="${c.id}">Edit client</button><button class="button" data-action="archive-client" data-id="${c.id}" data-archived="${!!c.archived_at}">${c.archived_at ? 'Restore client' : 'Archive client'}</button><button class="button" data-action="pdf-client" data-id="${c.id}">Client report</button><button class="button" data-create="quote" data-client="${c.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${c.id}">＋ Invoice</button><button class="button primary" data-create="project" data-client="${c.id}">＋ New project</button>`);
+  setAction(`${back('clients.html', 'Clients')}<button class="button" data-action="edit-client" data-id="${c.id}">Edit client</button><button class="button" data-action="archive-client" data-id="${c.id}" data-archived="${!!c.archived_at}">${c.archived_at ? 'Restore client' : 'Archive client'}</button><button class="button" data-action="pdf-client" data-id="${c.id}">Client report</button><a class="button" href="documents.html?client=${c.id}">＋ Document</a><button class="button" data-create="quote" data-client="${c.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${c.id}">＋ Invoice</button><button class="button primary" data-create="project" data-client="${c.id}">＋ New project</button>`);
   const [projects, invoices, payments, links] = await Promise.all([q('projects', '*', r => r.eq('client_id', id).order('created_at', { ascending: false })), q('invoices', '*', r => r.eq('client_id', id).order('created_at', { ascending: false })), qAll('payments', 'id,invoice_id,amount,verified'), q('client_users', 'user_id,profiles(full_name,email)', r => r.eq('client_id', id))]);
   const { balance } = balances(invoices, payments);
   content(`<div class="grid-two">${panel('Contact', c.archived_at ? 'Archived' : 'Active client', `<div class="kvs">${kv('Email', h(c.email))}${kv('Phone', h(c.phone))}${kv('Business', h(c.business_name))}${kv('Address', h(c.address))}${several() ? kv('Main business', h(brandById(c.brand_id).name)) : ''}${kv('Registered', date(c.created_at))}${c.notes ? kv('Notes', h(c.notes)) : ''}</div>`)}${panel('Portal access', 'Let this client sign in to the client portal', `<div class="activity-list">${links.map(l => `<div class="activity"><span class="activity-dot"></span><span><b>${h(l.profiles?.full_name || l.profiles?.email)}</b><div class="sub-cell">${h(l.profiles?.email)}</div></span><button class="button danger small-btn" data-action="unlink" data-user="${l.user_id}" data-client="${id}">Remove</button></div>`).join('') || '<div class="empty">No portal account linked.</div>'}</div>${c.archived_at ? '' : `<div class="link-row"><button class="button primary" data-action="invite-client" data-client="${id}">✉ Send portal invite to ${h(c.email)}</button></div>`}<div class="link-row"><input class="field" id="link-email" type="email" placeholder="Registered user's email"><button class="button primary" data-action="link-account" data-client="${id}">Link account</button></div><p class="sub-cell">Use “Send portal invite”, or link an account you already created.</p>`)}</div>${panel('Projects', '', tableHTML(['PROJECT', 'STATUS', 'DEADLINE', 'PROGRESS'], projects.map(p => `<tr><td><a class="name-cell" href="project-details.html?id=${p.id}">${h(p.title)}</a><div class="sub-cell">${bizTag(p, true)}</div></td><td>${badge(p.status)}</td><td>${date(p.deadline)}</td><td>${p.progress}%</td></tr>`).join(''), 'No projects for this client yet.'))}${panel('Invoices', '', tableHTML(['INVOICE', 'DUE', 'TOTAL', 'BALANCE', 'STATUS'], invoices.map(i => `<tr><td><a class="name-cell" href="invoice-details.html?id=${i.id}">${invNo(i)}</a><div class="sub-cell">${bizTag(i, true)}</div></td><td>${date(i.due_date)}</td><td>${money(i.total)}</td><td>${i.status === 'Void' ? '—' : money(balance(i))}</td><td>${badge(invStatus(i))}</td></tr>`).join(''), 'No invoices for this client yet.'))}`);
@@ -388,7 +391,7 @@ async function projectDetails() {
   const listPage = clientMode ? 'client-projects.html' : 'projects.html';
   if (!p) { content(`<div class="panel empty">Project not found. ${back(listPage, 'Back to projects')}</div>`); return; }
   follow(p); setHead(p.title, `P-${p.project_code} · ${p.clients?.name || ''}`);
-  setAction(back(listPage, 'Projects') + (clientMode ? `<button class="button primary" data-create="message" data-project="${p.id}">＋ New message</button>` : `<button class="button" data-action="edit-project" data-id="${p.id}">Edit project</button><button class="button" data-create="quote" data-client="${p.client_id}" data-project="${p.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${p.client_id}" data-project="${p.id}">＋ Invoice</button><button class="button" data-create="task" data-project="${p.id}">＋ Task</button><button class="button" data-create="upload" data-project="${p.id}">＋ Files</button><button class="button primary" data-create="message" data-project="${p.id}">＋ Message</button>`));
+  setAction(back(listPage, 'Projects') + (clientMode ? `<button class="button primary" data-create="message" data-project="${p.id}">＋ New message</button>` : `<button class="button" data-action="edit-project" data-id="${p.id}">Edit project</button><a class="button" href="documents.html?client=${p.client_id}&project=${p.id}">＋ Document</a><button class="button" data-create="quote" data-client="${p.client_id}" data-project="${p.id}">＋ Quotation</button><button class="button" data-create="invoice" data-client="${p.client_id}" data-project="${p.id}">＋ Invoice</button><button class="button" data-create="task" data-project="${p.id}">＋ Task</button><button class="button" data-create="upload" data-project="${p.id}">＋ Files</button><button class="button primary" data-create="message" data-project="${p.id}">＋ Message</button>`));
   const [tasks, files, msgs, reviews] = await Promise.all([q('project_tasks', '*', r => r.eq('project_id', id).order('created_at')), q('project_files', '*', r => r.eq('project_id', id).order('created_at', { ascending: false })), q('messages', '*,profiles!sender_id(full_name)', r => r.eq('project_id', id).order('created_at', { ascending: false })).catch(() => q('messages', '*', r => r.eq('project_id', id).order('created_at', { ascending: false }))), safeQ('deliverable_reviews', '*', r => r.eq('project_id', id).order('created_at', { ascending: false }))]);
   const latest = {}; reviews.slice().reverse().forEach(rv => { if (rv.file_id) latest[rv.file_id] = rv; });
   const included = Number(p.included_revisions ?? 2), usedRounds = reviews.filter(rv => rv.decision === 'Changes requested').length, extra = Math.max(0, usedRounds - included);
@@ -397,6 +400,11 @@ async function projectDetails() {
   content(`${panel('Overview', '', `<div class="kvs kv-wide">${kv('Status', badge(p.status))}${kv('Category', h(p.category))}${kv('Priority', h(p.priority))}${kv('Deadline', date(p.deadline))}${clientMode ? '' : kv('Agreed price', money(p.agreed_price))}${kv('Progress', `${p.progress}%`)}</div><div class="progress big"><span style="width:${p.progress}%"></span></div>${p.description ? `<p class="desc">${h(p.description)}</p>` : ''}${controls}`)}<div class="grid-two">${panel('Tasks', `${tasks.filter(t => t.completed).length} of ${tasks.length} complete`, tableHTML(['TASK', 'DUE', 'STATUS'], tasks.map(t => `<tr><td class="name-cell">${h(t.title)}</td><td>${date(t.due_date)}</td><td>${taskButton(t)}</td></tr>`).join(''), 'No tasks yet.'), clientMode ? '' : `<button class="button" data-action="add-checklist" data-id="${p.id}" data-category="${h(p.category)}">＋ Standard checklist</button>`)}${panel('Messages', '', `<div class="activity-list">${msgs.map(m => `<div class="activity"><span class="activity-dot"></span><span><b>${m.sender_id === state.user.id ? 'You' : h(m.profiles?.full_name || (clientMode ? 'Studio team' : (p.clients?.name || 'Client')))}</b><div class="msg-body">${h(m.body)}</div><time>${new Date(m.created_at).toLocaleString()}</time></span></div>`).join('') || '<div class="empty">No messages yet.</div>'}</div>`)}</div>${panel('Files', '', tableHTML(['FILE', 'CATEGORY', ...(clientMode ? [] : ['VISIBILITY']), 'ADDED', ''], fileRows(files, false, { review: clientMode, latest }), 'No files yet.'))}${revPanel}`);
 }
 const lineItems = (kind, id) => q(`${kind}_items`, '*', r => { r = r.eq(`${kind}_id`, id); return state.multi ? r.order('line_no') : r; });
+/** The lines of a saved quotation or invoice. The discount column only shows when a service has one. */
+const linesTable = items => {
+  const off = items.some(lineOff);
+  return tableHTML(['DESCRIPTION', 'QTY', 'UNIT PRICE', ...(off ? ['DISCOUNT'] : []), 'AMOUNT'], items.map(x => `<tr><td>${h(x.description)}</td><td>${x.quantity}</td><td>${money(x.unit_price)}</td>${off ? `<td>${lineOff(x) ? `<div>−${money(lineOff(x))}${percentOf(x) ? `<div class="sub-cell">${percentOf(x)}</div>` : ''}</div>` : '—'}</td>` : ''}<td>${money(lineNet(x))}</td></tr>`).join(''), 'No line items.');
+};
 const letterhead = biz => `<div class="letterhead"><div class="letter-logo">${logoHTML(biz, false)}</div>${biz.logo ? `<b>${h(biz.business_name)}</b>` : ''}<p class="sub-cell">${[h(biz.address).replace(/\n/g, '<br>'), [biz.email, biz.phone].filter(Boolean).map(h).join(' · ')].filter(Boolean).join('<br>')}</p></div>`;
 async function invoiceDetails() {
   const id = params.get('id');
@@ -412,7 +420,7 @@ async function invoiceDetails() {
   const payHow = owing ? panel('How to pay', 'Pay by bank transfer, then upload your slip so we can confirm it quickly.', `${bank ? `<p class="desc notes">${h(bank)}</p>` : ''}<div class="head-actions">${isHttps(biz.payment_link) ? `<a class="button primary" href="${h(biz.payment_link)}" target="_blank" rel="noopener noreferrer">Pay online</a>` : ''}<button class="button ${isHttps(biz.payment_link) ? '' : 'primary'}" data-create="slip" data-invoice="${i.id}" data-amount="${bal}">Upload transfer slip</button></div>`) : '';
   const payPanel = panel('Where the client pays', 'Printed on the PDF and shown to the client in the portal.', `${state.multi ? `<select class="field" data-change="pay-account" data-id="${i.id}" aria-label="Bank account for this invoice"><option value="">${h(biz.business_name)} (its own bank details)</option>${BANK_ACCOUNTS.map(a => `<option value="${h(a.id)}" ${a.id === i.pay_account ? 'selected' : ''}>${h(a.label)}</option>`).join('')}</select>` : ''}${bank ? `<p class="desc notes">${h(bank)}</p>` : `<div class="banner">No bank details for ${h(biz.business_name)} yet, so this invoice does not say where to pay. <a href="${state.multi ? `businesses.html?id=${h(biz.id)}` : 'settings.html'}">Add them</a></div>`}`);
   const slipPanel = slips.length ? panel('Transfer slips', clientMode ? 'Slips you uploaded' : 'Uploaded by the client', tableHTML(['UPLOADED', 'AMOUNT', 'REFERENCE', 'STATUS', ''], slips.map(sl => `<tr><td>${date(sl.created_at)}</td><td>${money(sl.amount)}</td><td>${h(sl.reference || '—')}</td><td><span class="badge ${sl.status === 'Confirmed' ? 'green' : sl.status === 'Rejected' ? 'red' : 'orange'}" title="${h(sl.reviewer_note || '')}">${sl.status}</span>${sl.reviewer_note ? `<div class="sub-cell">${h(sl.reviewer_note)}</div>` : ''}</td><td class="row-actions">${slipButtons(sl)}</td></tr>`).join(''), '')) : '';
-  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(biz)}<div class="inv-meta"><b>${invNo(i)}</b><div>${badge(invStatus(i))}</div><div class="sub-cell">Issued ${date(i.issue_date)} · Due ${date(i.due_date)}</div></div></div><div class="kvs kv-wide">${kv('Bill to', h(i.clients?.name))}${kv('Email', h(i.clients?.email))}${kv('Project', h(i.projects?.title))}${kv('Terms', h(i.payment_terms))}</div>${tableHTML(['DESCRIPTION', 'QTY', 'UNIT PRICE', 'AMOUNT'], items.map(x => `<tr><td>${h(x.description)}</td><td>${x.quantity}</td><td>${money(x.unit_price)}</td><td>${money(x.quantity * x.unit_price)}</td></tr>`).join(''), 'No line items.')}<div class="totals"><div><span>Subtotal</span><b>${money(i.subtotal)}</b></div>${Number(i.discount) ? `<div><span>Discount</span><b>−${money(i.discount)}</b></div>` : ''}${Number(i.tax_rate) ? `<div><span>Tax (${i.tax_rate}%)</span><b>${money(i.total - (i.subtotal - i.discount))}</b></div>` : ''}<div><span>Total</span><b>${money(i.total)}</b></div><div><span>Paid</span><b>${money(paid)}</b></div><div class="grand"><span>Balance due</span><b>${i.status === 'Void' ? '—' : money(bal)}</b></div></div>${i.notes ? `<p class="desc notes">${h(i.notes)}</p>` : ''}</div>${clientMode ? '' : payPanel}${panel('Payments', '', tableHTML(['DATE', 'METHOD', 'REFERENCE', 'AMOUNT', 'STATUS', ...(clientMode ? [] : [''])], payments.map(p => `<tr><td>${date(p.paid_at)}</td><td>${h(p.method)}</td><td>${h(p.reference || '—')}</td><td>${money(p.amount)}</td><td><span class="badge ${p.verified ? 'green' : 'orange'}">${p.verified ? 'Verified' : 'Pending'}</span></td>${clientMode ? '' : `<td class="row-actions"><button class="button danger" data-action="delete-payment" data-id="${p.id}" data-amount="${p.amount}">Remove</button></td>`}</tr>`).join(''), 'No payments recorded yet.'))}${payHow}${slipPanel}`);
+  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(biz)}<div class="inv-meta"><b>${invNo(i)}</b><div>${badge(invStatus(i))}</div><div class="sub-cell">Issued ${date(i.issue_date)} · Due ${date(i.due_date)}</div></div></div><div class="kvs kv-wide">${kv('Bill to', h(i.clients?.name))}${kv('Email', h(i.clients?.email))}${kv('Project', h(i.projects?.title))}${kv('Terms', h(i.payment_terms))}</div>${linesTable(items)}<div class="totals"><div><span>Subtotal</span><b>${money(i.subtotal)}</b></div>${Number(i.discount) ? `<div><span>Discount</span><b>−${money(i.discount)}</b></div>` : ''}${Number(i.tax_rate) ? `<div><span>Tax (${i.tax_rate}%)</span><b>${money(i.total - (i.subtotal - i.discount))}</b></div>` : ''}<div><span>Total</span><b>${money(i.total)}</b></div><div><span>Paid</span><b>${money(paid)}</b></div><div class="grand"><span>Balance due</span><b>${i.status === 'Void' ? '—' : money(bal)}</b></div></div>${i.notes ? `<p class="desc notes">${h(i.notes)}</p>` : ''}</div>${clientMode ? '' : payPanel}${panel('Payments', '', tableHTML(['DATE', 'METHOD', 'REFERENCE', 'AMOUNT', 'STATUS', ...(clientMode ? [] : [''])], payments.map(p => `<tr><td>${date(p.paid_at)}</td><td>${h(p.method)}</td><td>${h(p.reference || '—')}</td><td>${money(p.amount)}</td><td><span class="badge ${p.verified ? 'green' : 'orange'}">${p.verified ? 'Verified' : 'Pending'}</span></td>${clientMode ? '' : `<td class="row-actions"><button class="button danger" data-action="delete-payment" data-id="${p.id}" data-amount="${p.amount}">Remove</button></td>`}</tr>`).join(''), 'No payments recorded yet.'))}${payHow}${slipPanel}`);
 }
 
 /* ---------- modal forms ---------- */
@@ -747,7 +755,7 @@ Object.assign(ACTIONS, {
     $('#switch-pop')?.classList.add('hidden'); document.body.classList.remove('nav-open');
     if (b.id === state.active.id) return;
     // A page about one record belongs to its own business: go to the list instead.
-    if (['project-details', 'invoice-details', 'quotation-details'].includes(page) || (page === 'businesses' && location.search)) { saveActive(b); applyLook(b); location.href = page === 'businesses' ? 'businesses.html' : `${parentPage[page]}.html`; return; }
+    if (['project-details', 'invoice-details', 'quotation-details'].includes(page) || (['businesses', 'documents'].includes(page) && location.search)) { saveActive(b); applyLook(b); location.href = ['businesses', 'documents'].includes(page) ? `${page}.html` : `${parentPage[page]}.html`; return; }
     const swap = () => { setActive(b); $('#content').classList.add('busy'); };
     if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) await document.startViewTransition(swap).updateCallbackDone; else swap();
     await refresh(); $('#content').classList.remove('busy');
@@ -855,10 +863,11 @@ async function servicesList() {
 /* ---------- invoice / quotation builder ---------- */
 async function showBuilder(kind, preset = {}) {
   const isInv = kind === 'invoice';
-  const [clients, projects, services] = await Promise.all([
+  const [clients, projects, services, hasLineDiscounts] = await Promise.all([
     q('clients', 'id,name', r => r.is('archived_at', null).order('name')),
     q('projects', `id,title,client_id,agreed_price${state.multi ? ',brand_id' : ''}`, r => r.order('created_at', { ascending: false })),
-    q('services', '*', r => r.eq('active', true).order('name'))
+    q('services', '*', r => r.eq('active', true).order('name')),
+    supabase.from('invoice_items').select('discount').limit(1).then(({ error }) => !error)      // service-discounts.sql has been run
   ]);
   const editing = preset.edit ? await one(isInv ? 'invoices' : 'quotations', '*', preset.edit) : null;
   if (preset.edit && !editing) throw new Error('Document not found.');
@@ -868,7 +877,7 @@ async function showBuilder(kind, preset = {}) {
   let brandId = startBrand;
   const biz = () => bizOf({ brand_id: brandId }), defTax = Number(biz().tax_rate || 0);
   const projectOptions = clientId => projects.filter(p => (!clientId || p.client_id === clientId) && (!state.multi || p.brand_id === brandId)).map(p => `<option value="${p.id}">${h(p.title)}</option>`).join('');
-  const lineRow = () => `<div class="line"><select class="field" data-service><option value="">Custom item</option>${services.filter(sv => !sv.brand_id || sv.brand_id === brandId).map(sv => `<option value="${sv.id}">${h(sv.name)} · ${money(sv.unit_price)}</option>`).join('')}</select><input class="field" data-desc placeholder="Description"><input class="field" data-qty type="number" min="0.01" step="any" value="1" aria-label="Quantity"><input class="field" data-price type="number" min="0" step=".01" placeholder="0.00" aria-label="Unit price"><span class="line-total">${money(0)}</span><button type="button" class="icon-btn" data-remove-line title="Remove line">✕</button></div>`;
+  const lineRow = () => `<div class="line"><select class="field" data-service><option value="">Custom item</option>${services.filter(sv => !sv.brand_id || sv.brand_id === brandId).map(sv => `<option value="${sv.id}">${h(sv.name)} · ${money(sv.unit_price)}</option>`).join('')}</select><input class="field" data-desc placeholder="Description"><input class="field" data-qty type="number" min="0.01" step="any" value="1" aria-label="Quantity"><input class="field" data-price type="number" min="0" step=".01" placeholder="0.00" aria-label="Unit price">${hasLineDiscounts ? '<input class="field" data-off inputmode="text" autocomplete="off" placeholder="500 or 10%" aria-label="Discount on this service, as an amount or a percentage">' : ''}<span class="line-total">${money(0)}</span><button type="button" class="icon-btn" data-remove-line title="Remove line">✕</button></div>`;
   const presets = isInv ? DUE_PRESETS : VALID_PRESETS, defDays = isInv ? dueDaysFor(biz().payment_terms) : '14';
   const backdrop = openDialog(`<form class="modal wide"><h2>${editing ? (isInv ? 'Edit ' + invNo(editing) : 'Edit ' + qNo(editing)) : (isInv ? 'New invoice' : 'New quotation')}</h2>
     <div class="form-grid">
@@ -878,12 +887,12 @@ async function showBuilder(kind, preset = {}) {
       <label>${isInv ? 'Due' : 'Valid for'}<span class="inline-row"><select class="field" data-days>${presets.map(([v, l]) => `<option value="${v}" ${v === defDays ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="field" name="${isInv ? 'due_date' : 'valid_until'}" type="date" ${isInv ? 'required' : ''} value="${addDays(defDays)}"></span></label>
       ${isInv ? `<label>Payment terms<input class="field" name="payment_terms" list="terms-list" value="${h(biz().payment_terms || '')}"></label>${termsDatalist()}` : '<div></div>'}
     </div>
-    <div class="lines-head"><span>Service</span><span>Description</span><span>Qty</span><span>Unit price</span><span>Amount</span><span></span></div>
-    <div class="lines">${lineRow()}</div>
-    <button type="button" class="button add-line" data-add-line>＋ Add line</button>
+    <div class="lines-head ${hasLineDiscounts ? 'with-off' : ''}"><span>Service</span><span>Description</span><span>Qty</span><span>Unit price</span>${hasLineDiscounts ? '<span>Discount</span>' : ''}<span class="amount">Amount</span><span></span></div>
+    <div class="lines ${hasLineDiscounts ? 'with-off' : ''}">${lineRow()}</div>
+    <button type="button" class="button add-line" data-add-line>＋ Add line</button>${hasLineDiscounts ? '' : '<p class="sub-cell">To give a discount on each service, run <code>supabase/service-discounts.sql</code> in the Supabase SQL Editor.</p>'}
     <div class="form-grid builder-foot">
       <label class="wide">Notes<textarea class="field" name="notes" placeholder="${isInv ? 'Thank-you note, delivery details…' : 'Scope, exclusions, timeline…'}"></textarea></label>
-      <label>Discount (amount)<input class="field" name="discount" type="number" min="0" step=".01" placeholder="0"></label>
+      <label>Discount on the total (amount)<input class="field" name="discount" type="number" min="0" step=".01" placeholder="0"></label>
       <label>Tax (%)<input class="field" name="tax_rate" type="number" min="0" step=".01" value="${defTax}"></label>
     </div>
     <div class="builder-totals" id="builder-totals"></div>
@@ -892,9 +901,11 @@ async function showBuilder(kind, preset = {}) {
   const form = backdrop.querySelector('form'), linesEl = form.querySelector('.lines'), err = form.querySelector('.form-error');
   const clientSel = form.elements.client_id, projectSel = form.elements.project_id, dateInput = form.elements[isInv ? 'due_date' : 'valid_until'], daysSel = form.querySelector('[data-days]');
 
+  const lineGross = l => (Number(l.querySelector('[data-qty]').value) || 0) * (Number(l.querySelector('[data-price]').value) || 0);
+  const lineDiscount = l => readDiscount(l.querySelector('[data-off]')?.value, lineGross(l));
   const recalc = () => {
     let sub = 0;
-    linesEl.querySelectorAll('.line').forEach(l => { const t = (Number(l.querySelector('[data-qty]').value) || 0) * (Number(l.querySelector('[data-price]').value) || 0); sub += t; l.querySelector('.line-total').textContent = money(t); });
+    linesEl.querySelectorAll('.line').forEach(l => { const d = lineDiscount(l), t = lineGross(l) - (d.error ? 0 : d.amount); sub += t; l.querySelector('.line-total').textContent = money(t); });
     const disc = Math.max(0, Number(form.elements.discount.value) || 0), tax = Math.max(0, Number(form.elements.tax_rate.value) || 0);
     const total = Math.round((sub - disc) * (1 + tax / 100) * 100) / 100;
     form.querySelector('#builder-totals').innerHTML = `<div><span>Subtotal</span><b>${money(sub)}</b></div>${disc ? `<div><span>Discount</span><b>−${money(disc)}</b></div>` : ''}${tax ? `<div><span>Tax (${tax}%)</span><b>${money(total - (sub - disc))}</b></div>` : ''}<div class="grand"><span>Total</span><b>${money(total)}</b></div>`;
@@ -940,6 +951,7 @@ async function showBuilder(kind, preset = {}) {
     (editItems.length ? editItems : [{}]).forEach(it => {
       linesEl.insertAdjacentHTML('beforeend', lineRow()); const l = linesEl.lastElementChild;
       l.querySelector('[data-desc]').value = it.description || ''; l.querySelector('[data-qty]').value = it.quantity ?? 1; l.querySelector('[data-price]').value = it.unit_price ?? '';
+      if (hasLineDiscounts) l.querySelector('[data-off]').value = percentOf(it) || lineOff(it) || '';
     });
     dateInput.value = (isInv ? editing.due_date : editing.valid_until) || ''; daysSel.value = '';
     if (isInv) form.elements.payment_terms.value = editing.payment_terms || '';
@@ -957,15 +969,16 @@ async function showBuilder(kind, preset = {}) {
     e.preventDefault(); err.textContent = '';
     const save = form.querySelector('[type=submit]'), label = save.textContent;
     try {
-      const items = [...linesEl.querySelectorAll('.line')].map(l => ({ description: l.querySelector('[data-desc]').value.trim(), quantity: Number(l.querySelector('[data-qty]').value), unit_price: Number(l.querySelector('[data-price]').value || 0) })).filter(x => x.description || x.unit_price);
+      const items = [...linesEl.querySelectorAll('.line')].map(l => ({ description: l.querySelector('[data-desc]').value.trim(), quantity: Number(l.querySelector('[data-qty]').value), unit_price: Number(l.querySelector('[data-price]').value || 0), off: lineDiscount(l) })).filter(x => x.description || x.unit_price);
       if (!clientSel.value) throw new Error('Choose a client.');
       if (!items.length) throw new Error('Add at least one line item.');
       if (items.some(x => !x.description)) throw new Error('Every line needs a description.');
       if (items.some(x => !(x.quantity > 0))) throw new Error('Quantities must be above zero.');
+      const badOff = items.find(x => x.off.error); if (badOff) throw new Error(`${badOff.description}: ${badOff.off.error}`);
       const { sub, disc, total } = recalc(); if (disc > sub) throw new Error('The discount is larger than the subtotal.');
       if (!(total > 0)) throw new Error('The total must be above zero.');
       save.disabled = true; save.textContent = 'Saving…';
-      const base = { p_client: clientSel.value, p_project: projectSel.value || null, p_items: items, p_discount: Number(form.elements.discount.value || 0), p_tax_rate: Number(form.elements.tax_rate.value || 0), p_notes: form.elements.notes.value.trim() || null };
+      const base = { p_client: clientSel.value, p_project: projectSel.value || null, p_items: items.map(({ off, ...x }) => ({ ...x, discount: off.amount, discount_percent: off.percent })), p_discount: Number(form.elements.discount.value || 0), p_tax_rate: Number(form.elements.tax_rate.value || 0), p_notes: form.elements.notes.value.trim() || null };
       const edit = editing ? { p_id: editing.id } : {};
       const multi = state.multi ? { p_brand: brandId } : {}, rpc = name => supabase.rpc.bind(supabase, state.multi ? `${name}_for` : name);
       const { data, error } = editing
@@ -1005,7 +1018,7 @@ async function quotationDetails() {
   }
   follow(x); setHead(qNo(x), x.clients?.name || '');
   setAction(actions);
-  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(bizOf(x))}<div class="inv-meta"><b>${qNo(x)}</b><div>${badge(status)}</div><div class="sub-cell">Created ${date(x.created_at)} · Valid until ${date(x.valid_until)}</div></div></div><div class="kvs kv-wide">${kv('Prepared for', h(x.clients?.name))}${kv('Email', h(x.clients?.email))}${kv('Project', h(x.projects?.title))}${live ? kv('Invoice', `<a href="${clientMode ? 'client-' : ''}invoice-details.html?id=${live.id}">${invNo(live)}</a>`) : ''}</div>${tableHTML(['DESCRIPTION', 'QTY', 'UNIT PRICE', 'AMOUNT'], items.map(i => `<tr><td>${h(i.description)}</td><td>${i.quantity}</td><td>${money(i.unit_price)}</td><td>${money(i.quantity * i.unit_price)}</td></tr>`).join(''), 'No line items.')}<div class="totals"><div><span>Subtotal</span><b>${money(x.subtotal)}</b></div>${Number(x.discount) ? `<div><span>Discount</span><b>−${money(x.discount)}</b></div>` : ''}${Number(x.tax_rate) ? `<div><span>Tax (${x.tax_rate}%)</span><b>${money(x.total - (x.subtotal - x.discount))}</b></div>` : ''}<div class="grand"><span>Total</span><b>${money(x.total)}</b></div></div>${x.notes ? `<p class="desc notes">${h(x.notes)}</p>` : ''}</div>`);
+  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(bizOf(x))}<div class="inv-meta"><b>${qNo(x)}</b><div>${badge(status)}</div><div class="sub-cell">Created ${date(x.created_at)} · Valid until ${date(x.valid_until)}</div></div></div><div class="kvs kv-wide">${kv('Prepared for', h(x.clients?.name))}${kv('Email', h(x.clients?.email))}${kv('Project', h(x.projects?.title))}${live ? kv('Invoice', `<a href="${clientMode ? 'client-' : ''}invoice-details.html?id=${live.id}">${invNo(live)}</a>`) : ''}</div>${linesTable(items)}<div class="totals"><div><span>Subtotal</span><b>${money(x.subtotal)}</b></div>${Number(x.discount) ? `<div><span>Discount</span><b>−${money(x.discount)}</b></div>` : ''}${Number(x.tax_rate) ? `<div><span>Tax (${x.tax_rate}%)</span><b>${money(x.total - (x.subtotal - x.discount))}</b></div>` : ''}<div class="grand"><span>Total</span><b>${money(x.total)}</b></div></div>${x.notes ? `<p class="desc notes">${h(x.notes)}</p>` : ''}</div>`);
 }
 
 /* ---------- expenses ---------- */
@@ -1105,6 +1118,145 @@ async function auditView() {
   content(tabs + panel(tab === 'activity' ? 'Activity' : 'Sign-ins', tab === 'activity' ? 'Every change made to business records, newest first. Entries cannot be edited or deleted.' : 'Admin and client sign-ins. “New device” means this browser had never signed in to the account before.', filter + tableHTML(headers, body, tab === 'activity' ? 'No matching activity.' : 'No sign-ins recorded yet. They appear after the next login (run supabase/features.sql first).') + pager));
 }
 
+/* ---------- client documents ---------- */
+const docsMissing = e => /schema cache|does not exist|could not find/i.test(e.message || '');
+const docNo = r => r.doc_number ? `${prefixOf(r)}-${DOCS[r.kind]?.code || 'DOC'}-${String(r.doc_number).padStart(4, '0')}` : '';
+const DOCS_SETUP = 'Saving is off until you run <code>supabase/documents.sql</code> in the Supabase SQL Editor. You can still fill in a document and download it.';
+async function documentsView() {
+  if (params.has('id') || Object.hasOwn(DOCS, params.get('new') || '')) return documentForm();
+  const clientId = params.get('client'), projectId = params.get('project');
+  const [rows, forClient, forProject] = await Promise.all([bq('documents', 'id,doc_number,brand_id,kind,title,status,created_at,updated_at,client_id,project_id,clients(name)', r => { if (projectId) r = r.eq('project_id', projectId); else if (clientId) r = r.eq('client_id', clientId); return newest(r); }).catch(e => { if (docsMissing(e)) return null; throw e; }),
+    clientId && one('clients', 'id,name', clientId), projectId && one('projects', 'id,title', projectId)]);
+  const target = `${forClient ? `&client=${forClient.id}` : ''}${forProject ? `&project=${forProject.id}` : ''}`, name = [forClient?.name, forProject?.title].filter(Boolean).join(' · ');
+  setAction(forProject ? back(`project-details.html?id=${forProject.id}`, 'Project') : forClient ? back(`client-details.html?id=${forClient.id}`, 'Client') : '');
+  const picks = Object.entries(DOCS).map(([k, t]) => `<a class="doc-pick" href="documents.html?new=${k}${target}"><span class="stat-icon">${icon(t.icon)}</span><span><b>${h(t.name)}</b><small>${h(t.about)}</small></span></a>`).join('');
+  content(`${rows ? '' : `<div class="banner">${DOCS_SETUP}</div>`}${panel('Create a document', name ? `For ${h(name)}` : 'Pick one. It opens filled in with your details, ready to change.', `<div class="doc-picks">${picks}</div><p class="sub-cell">For a price the client can accept online, use <a href="quotations.html">Quotations</a>. For bills you track until they are paid, use <a href="invoices.html">Invoices</a>.</p>`)}` + (rows ? dataTable({ headers: ['DOCUMENT', 'CLIENT', 'TYPE', 'CHANGED', 'STATUS', ''], rows, placeholder: 'Search documents…', status: r => r.status, search: r => [docNo(r), r.title, r.clients?.name, DOCS[r.kind]?.name].join(' '), empty: 'No saved documents yet. Pick one above to start.',
+    row: r => `<tr><td><a class="name-cell" href="documents.html?id=${r.id}">${h(r.title)}</a><div class="sub-cell">${docNo(r)} ${bizTag(r)}</div></td><td>${h(r.clients?.name || '—')}</td><td>${h(DOCS[r.kind]?.name || r.kind)}</td><td>${date(r.updated_at)}</td><td>${badge(r.status)}</td><td class="row-actions">${DOCS[r.kind] ? `<a class="button" href="documents.html?new=${r.kind}&from=${r.id}">Copy</a>` : ''}<button class="button danger" data-action="delete-document" data-id="${r.id}">Delete</button></td></tr>` }) : ''));
+}
+/** What a document can be filled with: the client, the project, the newest quotation and invoice, and earlier documents. */
+async function documentContext(clientId, projectId, brandId, selfId) {
+  const own = r => { r = r.eq('client_id', clientId); if (projectId) r = r.eq('project_id', projectId); else if (state.multi) r = r.eq('brand_id', brandId); return newest(r).limit(1); };
+  const [client, project, quotes, invoices, docs] = await Promise.all([
+    clientId ? one('clients', '*', clientId) : null, projectId ? one('projects', '*', projectId) : null,
+    clientId ? q('quotations', '*', r => own(r.neq('status', 'Declined'))) : [], clientId ? q('invoices', '*', r => own(r.neq('status', 'Void'))) : [],
+    safeQ('documents', 'id,doc_number,brand_id,client_id,project_id,kind,data', r => newest(r.eq('brand_id', brandId)).limit(200))]);
+  const quote = quotes[0] ? { ...quotes[0], items: await lineItems('quotation', quotes[0].id) } : null;
+  const others = docs.filter(d => d.id !== selfId), mine = others.filter(d => clientId && d.client_id === clientId);
+  const find = (list, k) => list.find(d => d.data?.[k])?.data[k] || '';
+  return { client, project, quote, quoteNo: quote ? qNo(quote) : '', invoiceNo: invoices[0] ? invNo(invoices[0]) : '', biz: bizOf({ brand_id: brandId }),
+    ref: kind => docNo(mine.find(d => d.kind === kind && (!projectId || !d.project_id || d.project_id === projectId)) || {}),       // number of the client's newest document of that kind
+    recall: (k, ofClient) => find(ofClient ? mine : others, k), info: k => find(mine.filter(d => d.kind === 'info'), k) };
+}
+async function documentForm() {
+  const id = params.get('id'), from = params.get('from');
+  const saved = id || from ? await one('documents', '*', id || from) : null;
+  if ((id || from) && (!saved || !DOCS[saved.kind])) { content(`<div class="panel empty">Document not found. ${back('documents.html', 'Back to documents')}</div>`); return; }
+  const kind = saved ? saved.kind : params.get('new'), T = DOCS[kind];
+  if (id) follow(saved);
+  const [clients, projects] = await Promise.all([q('clients', 'id,name,archived_at', r => r.order('name')), q('projects', `id,title,client_id,status${state.multi ? ',brand_id' : ''}`, newest)]);
+  const doc = { id: id || null, client_id: saved?.client_id || params.get('client') || '', project_id: saved?.project_id || params.get('project') || '', brand_id: saved?.brand_id || (state.active.id === 'all' ? mainBrand().id : state.active.id), status: id ? saved.status : 'Draft', title: saved ? saved.title : T.name, kind, doc_number: id ? saved.doc_number : null };
+  const startProject = projects.find(p => p.id === doc.project_id);
+  if (startProject) { doc.client_id = startProject.client_id; if (state.multi) doc.brand_id = startProject.brand_id; } else doc.project_id = '';
+  if (!clients.some(c => c.id === doc.client_id)) doc.client_id = '';
+  // What the person typed is never replaced. A saved or copied document keeps its text too, but choosing another client
+  // or business refreshes the names, addresses and prices, so one client's details never end up on another's document.
+  const touched = new Set(saved && kind !== 'info' ? fieldsOf(kind).filter(f => typeof f.value !== 'function' || f.type === 'clause').map(f => f.k) : []);
+  let ctx = await documentContext(doc.client_id, doc.project_id, doc.brand_id, id), data = saved ? { ...prefill(kind, ctx), ...saved.data } : prefill(kind, ctx);
+  if (from) doc.title = `${saved.title} (copy)`.slice(0, 160);
+
+  setHead(id ? doc.title : `New ${T.name.toLowerCase()}`, id ? `${docNo(saved)} · ${T.name}` : T.about);
+  setAction(back('documents.html', 'Documents') + (id ? `<a class="button" href="documents.html?new=${kind}&from=${id}">Copy</a><button class="button danger" data-action="delete-document" data-id="${id}">Delete</button>` : ''));
+  const lab = l => h(l.replace('{cur}', cur())), calcText = f => { const n = f.calc(data); return n === null ? '—' : money(n); };
+  const control = f => {
+    const v = data[f.k], at = `data-k="${f.k}"`, wide = f.w === 6 ? 'class="wide"' : '';
+    if (f.type === 'sign') return '';
+    if (f.type === 'table') return `<div class="wide doc-table" data-table="${f.k}"></div>`;
+    if (f.type === 'calc') return `<div class="kv"><span>${lab(f.label)}</span><b data-calc="${f.k}">${calcText(f)}</b></div>`;
+    if (f.type === 'choice') return `<fieldset class="wide doc-choice"><legend>${lab(f.label)}</legend>${f.options.map(o => `<label class="check"><input type="checkbox" data-choice="${f.k}" value="${h(o)}" ${(v || []).includes(o) ? 'checked' : ''}> ${h(o)}</label>`).join('')}</fieldset>`;
+    if (['box', 'clause'].includes(f.type)) return `<label ${f.type === 'clause' ? 'class="wide"' : wide}>${lab(f.label || f.screen)}<textarea class="field" ${at} rows="${Math.min(12, Math.max(2, String(v || '').split('\n').reduce((n, l) => n + Math.ceil((l.length || 1) / (f.w === 6 ? 120 : 55)), 0)))}" maxlength="6000">${h(v)}</textarea></label>`;
+    return `<label ${wide}>${lab(f.label)}<input class="field" ${at} type="${{ money: 'number', number: 'number', date: 'date' }[f.type] || 'text'}" ${['money', 'number'].includes(f.type) ? 'step="any" min="0"' : ''} value="${h(v)}" maxlength="300"></label>`;
+  };
+  const cell = (f, c, r, i) => {
+    const at = `class="field" data-table-k="${f.k}" data-row="${i}" data-col="${c.k}" aria-label="${lab(c.label)}, row ${i + 1}"`, v = r[c.k] ?? '';
+    if (c.type === 'text' && c.w >= 3) return `<textarea ${at} rows="1" maxlength="4000">${h(v)}</textarea>`;
+    return `<input ${at} type="${c.type === 'money' ? 'number' : 'text'}" ${c.type === 'money' ? 'step="any"' : ''} value="${h(v)}" maxlength="400">`;
+  };
+  const paintTable = f => {
+    const box = $(`[data-table="${f.k}"]`), rows = data[f.k] ||= [], grid = `style="--cols:${f.cols.map(c => `minmax(0,${c.w}fr)`).join(' ')} 38px"`;
+    box.innerHTML = `<div class="doc-row doc-head" ${grid} aria-hidden="true">${f.cols.map(c => `<span>${lab(c.label)}</span>`).join('')}<span></span></div>${rows.map((r, i) => `<div class="doc-row" ${grid}>${f.cols.map(c => `<div class="doc-cell"><span aria-hidden="true">${lab(c.label)}</span>${cell(f, c, r, i)}</div>`).join('')}<button type="button" class="icon-btn" data-remove-row="${f.k}" data-row="${i}" title="Remove row" aria-label="Remove row ${i + 1}">✕</button></div>`).join('')}<button type="button" class="button add-line" data-add-row="${f.k}">＋ Add row</button>${f.hint ? `<small class="hint">${h(f.hint)}</small>` : ''}`;
+  };
+  const paintCalc = () => fieldsOf(kind).filter(f => f.calc).forEach(f => { form.querySelector(`[data-calc="${f.k}"]`).textContent = calcText(f); });
+  const projectOptions = () => `<option value="">No project linked</option>${projects.filter(p => p.client_id === doc.client_id && (p.status !== 'Cancelled' || p.id === doc.project_id)).map(p => `<option value="${p.id}" ${p.id === doc.project_id ? 'selected' : ''}>${h(p.title)}</option>`).join('')}`;
+  const body = () => T.sections.map(s => panel(h(s.h), s.h === 'Signatures' ? 'The PDF has empty lines for signing by hand.' : '', `<div class="form-grid">${s.fields.map(control).join('')}</div>`)).join('');
+  content(`<form id="doc-form" class="doc-form" novalidate>${T.note ? `<div class="banner">${h(T.note)}</div>` : ''}${panel('Who it is for', '', `<div class="form-grid"><label class="wide">Document name<input class="field" name="title" maxlength="160" required value="${h(doc.title)}"></label><label>Client<span class="inline-row"><select class="field" name="client_id"><option value="">No client (blank copy)</option>${clients.filter(c => !c.archived_at || c.id === doc.client_id).map(c => `<option value="${c.id}" ${c.id === doc.client_id ? 'selected' : ''}>${h(c.name)}</option>`).join('')}</select><button type="button" class="button" data-new-client>New</button></span></label><label>Project<select class="field" name="project_id">${projectOptions()}</select></label>${several() ? `<label>From<select class="field" name="brand_id">${state.brands.filter(b => !b.archived_at || b.id === doc.brand_id).map(b => `<option value="${b.id}" ${b.id === doc.brand_id ? 'selected' : ''}>${h(b.name)}</option>`).join('')}</select><small class="hint">A project decides the business by itself.</small></label>` : ''}<label>Status<select class="field" name="status">${options(DOC_STATUSES, doc.status)}</select></label></div>`)}<div id="doc-body">${body()}</div><p class="sub-cell">Anything you leave empty is printed as a line to write on.</p><div class="form-error" role="alert"></div><div class="modal-actions sticky"><button type="button" class="button" data-doc-pdf>Download PDF</button><button type="submit" class="button primary">Save</button></div></form>`);
+  const form = $('#doc-form'), err = form.querySelector('.form-error'), tables = fieldsOf(kind).filter(f => f.type === 'table');
+  const paintBody = () => { $('#doc-body').innerHTML = body(); tables.forEach(paintTable); };
+  tables.forEach(paintTable); wireNewClient(form, form.elements.client_id);
+  const lockBrand = () => { if (form.elements.brand_id) { form.elements.brand_id.value = doc.brand_id; form.elements.brand_id.disabled = !!doc.project_id; } };
+  lockBrand();
+  const dirty = () => { form.dataset.dirty = '1'; };
+  const refill = () => { data = prefill(kind, ctx, data, touched); paintBody(); };
+  let turn = 0;
+  const reload = async (fill = true) => {
+    const mine = ++turn, next = await documentContext(doc.client_id, doc.project_id, doc.brand_id, id); if (mine !== turn) return;
+    ctx = next; if (fill) { refill(); if (saved) toast('Details updated. Please check the document.'); }
+  };
+  form.addEventListener('input', e => {
+    const t = e.target, d = t.dataset; dirty(); err.textContent = '';
+    if (t.name === 'title') doc.title = t.value;
+    if (d.k) { data[d.k] = t.value; touched.add(d.k); }
+    if (d.choice) { data[d.choice] = [...form.querySelectorAll(`[data-choice="${d.choice}"]:checked`)].map(x => x.value); touched.add(d.choice); }
+    if (d.tableK) { data[d.tableK][d.row][d.col] = t.value; touched.add(d.tableK); }
+    paintCalc();
+  });
+  form.addEventListener('change', guard(async e => {
+    const t = e.target;
+    if (t.name === 'status') doc.status = t.value;
+    if (t.name === 'client_id') {
+      doc.client_id = t.value;
+      if (t.value && !clients.some(c => c.id === t.value)) clients.push({ id: t.value, name: t.selectedOptions[0].textContent });
+      doc.project_id = ''; form.elements.project_id.innerHTML = projectOptions(); lockBrand(); await reload();
+    }
+    if (t.name === 'project_id') { const was = doc.brand_id; doc.project_id = t.value; const p = projects.find(x => x.id === t.value); if (p && state.multi) doc.brand_id = p.brand_id; lockBrand(); await reload(!saved || doc.brand_id !== was); }
+    if (t.name === 'brand_id') { doc.brand_id = t.value; await reload(); }
+  }));
+  form.addEventListener('click', e => {
+    const add = e.target.closest('[data-add-row]'), rm = e.target.closest('[data-remove-row]'); if (!add && !rm) return;
+    const k = add ? add.dataset.addRow : rm.dataset.removeRow, f = tables.find(x => x.k === k), blank = Object.fromEntries(f.cols.map(c => [c.k, '']));
+    if (add) data[k].push(blank); else data[k].splice(Number(rm.dataset.row), 1);
+    touched.add(k); dirty(); paintTable(f); paintCalc();
+    (add ? [...form.querySelectorAll(`[data-table-k="${k}"][data-row="${data[k].length - 1}"]`)][0] : form.querySelector(`[data-add-row="${k}"]`))?.focus();
+  });
+  form.querySelector('[data-doc-pdf]').addEventListener('click', async e => {
+    const btn = e.currentTarget; err.textContent = ''; btn.disabled = true; toast('Preparing PDF…');
+    try {
+      const out = { doc: printable(kind, data, cur()), heading: doc.title.trim() || T.name, number: docNo(doc), biz: bizOf(doc), client: ctx.client };
+      if (unprintable(out)) throw new Error('The PDF can only print Latin letters. Please write the Sinhala, Tamil or other special characters in English letters, then try again.');
+      await downloadDocument(out);
+    } catch (ex) { err.textContent = ex.message; err.scrollIntoView({ block: 'center' }); } finally { btn.disabled = false; }
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); err.textContent = ''; const save = form.querySelector('[type=submit]');
+    try {
+      if (!doc.title.trim()) { form.elements.title.focus(); throw new Error('Give the document a name.'); }
+      save.disabled = true; save.textContent = 'Saving…';
+      const row = { client_id: doc.client_id || null, project_id: doc.project_id || null, brand_id: doc.brand_id, title: doc.title.trim(), status: doc.status, data, ...(doc.id ? {} : { kind, created_by: state.user.id }) }, t = supabase.from('documents');
+      const { data: out, error } = await (doc.id ? t.update(row).eq('id', doc.id) : t.insert(row)).select('id').single();
+      if (error) throw docsMissing(error) ? new Error('Run supabase/documents.sql in the Supabase SQL Editor to save documents. You can still download the PDF.') : error;
+      delete form.dataset.dirty; toast('Saved');
+      if (doc.id) setHead(row.title);
+      else { ['new', 'from', 'client', 'project'].forEach(k => params.delete(k)); params.set('id', out.id); history.replaceState(null, '', `documents.html?id=${out.id}`); await refresh(); }
+    } catch (ex) { err.textContent = ex.message; err.scrollIntoView({ block: 'center' }); }
+    finally { save.disabled = false; save.textContent = 'Save'; }
+  });
+}
+ACTIONS['delete-document'] = async el => {
+  if (!await ask({ title: 'Delete this document?', text: 'This cannot be undone. PDFs you already downloaded are not affected.', yes: 'Delete', danger: true })) return;
+  must(await supabase.from('documents').delete().eq('id', el.dataset.id));
+  const form = $('#doc-form'); if (form) { delete form.dataset.dirty; location.href = 'documents.html'; return; }
+  toast('Document deleted'); await refresh();
+};
+
 /* ---------- businesses ---------- */
 const PDF_FONT_NOTE = 'Manrope and DM Sans are screen only; PDFs use Helvetica for them.';
 const missingOf = b => [!b.logo && 'logo', !b.phone && !b.email && 'phone or email', !b.address && 'address', !b.bank_details && 'bank details'].filter(Boolean);
@@ -1184,7 +1336,7 @@ function businessForm() {
   });
   paint(); loadFonts();
 }
-addEventListener('beforeunload', e => { if ($('#biz-form')?.dataset.dirty) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (document.querySelector('form[data-dirty]')) e.preventDefault(); });
 /** Trims, shrinks and, for one-colour artwork, makes a version for light and one for dark backgrounds. Always PNG, so PDFs can use it. */
 async function prepareImage(file, { ink, square, max, whiteOut }) {
   if (file.size > 8 * 1024 * 1024) throw new Error('That image is larger than 8 MB.');

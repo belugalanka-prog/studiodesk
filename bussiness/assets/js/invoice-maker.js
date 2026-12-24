@@ -1,5 +1,6 @@
 // Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
 import { DEFAULTS, DEFAULT_PRESET_NAME, ACCOUNTS } from './invoice-defaults.js';
+import { readDiscount } from './line-discount.js';
 import { BUILT_IN, onColor, palette, rgb } from './brands.js';
 
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
@@ -34,19 +35,22 @@ function migrate(o, def) {
 }
 
 /* ---------- render ---------- */
+const gross = it => (Number(it.qty) || 0) * (Number(it.rate) || 0);
+const offOf = it => { const d = readDiscount(it.off, gross(it)); return d.error ? { ...d, amount: 0, percent: null } : d; };   // it.off is what was typed: 500 or 10%
+const net = it => gross(it) - offOf(it).amount;
 function paintItems() {
-  $('#items').innerHTML = S.items.map((it, i) => `<div class="item" data-i="${i}"><span class="no">${String(i + 1).padStart(2, '0')}</span><div class="desc"><input data-f="title" placeholder="Service title"><textarea data-f="details" class="details" rows="4" placeholder="Details, one line per bullet point"></textarea></div><input data-f="qty" type="number" min="0" step="any" value="${it.qty}"><input data-f="rate" type="number" min="0" step="0.01" value="${it.rate}"><span class="tot">${fmt(it.qty * it.rate)}</span><button type="button" data-act="rm-item" title="Remove row">✕</button></div>`).join('');
-  $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('[data-f=title]').value = S.items[i].title || ''; el.querySelector('[data-f=details]').value = S.items[i].details || ''; });
+  $('#items').innerHTML = S.items.map((it, i) => `<div class="item" data-i="${i}"><span class="no">${String(i + 1).padStart(2, '0')}</span><div class="desc"><input data-f="title" placeholder="Service title"><textarea data-f="details" class="details" rows="4" placeholder="Details, one line per bullet point"></textarea></div><input data-f="qty" type="number" min="0" step="any" value="${it.qty}"><input data-f="rate" type="number" min="0" step="0.01" value="${it.rate}" aria-label="Rate"><input data-f="off" autocomplete="off" placeholder="500 or 10%" aria-label="Discount on this service, as an amount or a percentage"><span class="tot">${fmt(net(it))}</span><button type="button" data-act="rm-item" title="Remove row">✕</button></div>`).join('');
+  $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('[data-f=title]').value = S.items[i].title || ''; el.querySelector('[data-f=details]').value = S.items[i].details || ''; el.querySelector('[data-f=off]').value = S.items[i].off || ''; });
 }
 function calc() {
-  const sub = S.items.reduce((n, x) => n + (Number(x.qty) || 0) * (Number(x.rate) || 0), 0), disc = Number(S.discount) || 0, total = Math.max(0, sub - disc), paid = Number(S.paid) || 0;
+  const sub = S.items.reduce((n, x) => n + net(x), 0), disc = Number(S.discount) || 0, total = Math.max(0, sub - disc), paid = Number(S.paid) || 0;
   return { sub, disc, total, paid, bal: Math.max(0, total - paid) };
 }
 function paintTotals() {
   const c = calc();
   $('#t-sub').textContent = fmt(c.sub); $('#t-grand').textContent = fmt(c.total); $('#t-bal').textContent = fmt(c.bal);
   $('#t-bal-row').style.display = c.paid > 0 ? '' : 'none';
-  document.querySelectorAll('.item').forEach((el, i) => { el.querySelector('.tot').textContent = fmt(S.items[i].qty * S.items[i].rate); });
+  document.querySelectorAll('.item').forEach((el, i) => { el.querySelector('.tot').textContent = fmt(net(S.items[i])); });
   return c;
 }
 function paintAll() {
@@ -84,6 +88,7 @@ let NAVY = [20, 40, 90], ON = [255, 255, 255];                    // set from th
 const GREY = [244, 246, 250], LINE = [221, 226, 236], MUT = [110, 122, 150], INK = [28, 35, 55];
 
 async function makePDF() {
+  const bad = S.items.find(it => readDiscount(it.off, gross(it)).error); if (bad) throw new Error(`${bad.title || 'Item'}: ${readDiscount(bad.off, gross(bad)).error}`);
   await ensureLibs();
   const look = palette(BUILT_IN.find(b => b.slug === S.brand) || BUILT_IN[0]).document; NAVY = rgb(look); ON = rgb(onColor(look));
   const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -117,8 +122,8 @@ async function makePDF() {
   let y = Math.max(iy + 29 + fromLines.length * 12, iy + 15 + bn.length * 13 + ba.length * 12 + 2, iy + meta.length * 26) + 24;
 
   // ----- items table (drawn by hand)
-  const colNo = M + 12, colDesc = M + 44, qtyR = W - M - 170, rateR = W - M - 100, amtR = W - M - 12, descW = qtyR - 50 - colDesc;
-  const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, ON); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
+  const colNo = M + 12, colDesc = M + 44, hasOff = S.items.some(it => offOf(it).amount), offR = W - M - 92, shift = hasOff ? 72 : 0, qtyR = W - M - 170 - shift, rateR = W - M - 100 - shift, amtR = W - M - 12, descW = qtyR - 50 - colDesc;
+  const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, ON); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); if (hasOff) txt('DISCOUNT', offR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
   head();
   S.items.forEach((it, i) => {
     const tl = wrap(it.title, descW), dl = String(it.details || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => pdf.splitTextToSize('•  ' + l, descW - 8));
@@ -128,7 +133,8 @@ async function makePDF() {
     font('normal', 9.5, MUT); txt(String(i + 1).padStart(2, '0'), colNo, y + 20);
     font('bold', 10.5, INK); tl.forEach((l, k) => txt(l, colDesc, y + 20 + k * 13));
     font('normal', 9, MUT); dl.forEach((l, k) => txt(l, colDesc + 6, y + 20 + tl.length * 13 + 4 + k * 12));
-    font('normal', 10, INK); txt(String(it.qty), qtyR, y + 20, { align: 'right' }); txt(fmt(it.rate), rateR, y + 20, { align: 'right' }); txt(fmt(it.qty * it.rate), amtR, y + 20, { align: 'right' });
+    font('normal', 10, INK); txt(String(it.qty), qtyR, y + 20, { align: 'right' }); txt(fmt(it.rate), rateR, y + 20, { align: 'right' }); txt(fmt(net(it)), amtR, y + 20, { align: 'right' });
+    const d = offOf(it); if (d.amount) { font('normal', 10, [180, 40, 40]); txt(`(${fmt(d.amount)})`, offR, y + 20, { align: 'right' }); if (d.percent !== null) { font('normal', 8, MUT); txt(`${d.percent}%`, offR, y + 31, { align: 'right' }); } }
     y += rh; pdf.setDrawColor(...LINE); pdf.setLineWidth(0.6); pdf.line(M, y, W - M, y);
   });
 
@@ -177,7 +183,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'acct') return;
   if (t.dataset.k) S[t.dataset.k] = t.type === 'number' ? Number(t.value) || 0 : t.value;
-  else if (t.dataset.f) { const i = Number(t.closest('.item').dataset.i); S.items[i][t.dataset.f] = ['title', 'details'].includes(t.dataset.f) ? t.value : Number(t.value) || 0; }
+  else if (t.dataset.f) { const i = Number(t.closest('.item').dataset.i); S.items[i][t.dataset.f] = ['title', 'details', 'off'].includes(t.dataset.f) ? t.value : Number(t.value) || 0; }
   else return;
   if (ACCT_KEYS.includes(t.dataset.k)) paintAcct();
   paintTotals(); saveDraft();
