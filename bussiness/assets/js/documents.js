@@ -2,7 +2,7 @@
 // The page that edits and saves them is documentsView() in app.js; the drawing is downloadDocument() in pdf.js.
 // To change the starting text, edit the templates below. Saved documents keep the text they were saved with.
 
-import { lineNet } from './line-discount.js';
+import { lineOff } from './line-discount.js';
 
 export const DOC_STATUSES = ['Draft', 'Sent', 'Approved'];
 
@@ -43,19 +43,22 @@ const signatures = (extra = []) => ({ h: 'Signatures', fields: [
 const advanceShare = c => (/(\d{1,3})\s*%\s*(?:advance|upfront|deposit)/i.exec(c.biz.payment_terms || '') || [, '50'])[1];
 const law = c => c.biz.currency === 'LKR' ? 'The law of Sri Lanka applies.' : 'The law of the country where we are registered applies.';
 /** Work and prices from the newest quotation, else the project's agreed price. */
-const quoteRows = c => c.quote?.items?.length ? c.quote.items.map(i => ({ item: split(i.description)[0], notes: split(i.description)[1], qty: String(num(i.quantity)), amount: String(round(lineNet(i))) }))
+const quoteRows = c => c.quote?.items?.length ? c.quote.items.map(i => ({ item: split(i.description)[0], notes: split(i.description)[1], qty: String(num(i.quantity)), amount: String(round(i.quantity * i.unit_price)) }))
   : num(c.project?.agreed_price) > 0 ? [{ item: c.project.title, notes: '', qty: '1', amount: String(num(c.project.agreed_price)) }] : [];
 const agreedTotal = c => c.quote ? num(c.quote.total) : num(c.project?.agreed_price);
 const revisions = c => String(c.project?.included_revisions ?? 2);
 
 // Totals under a price table. They stay empty on a blank copy.
 const sub = d => (d.items || []).some(r => has(r.amount)) ? round(d.items.reduce((n, r) => n + num(r.amount), 0)) : null;
+const net = d => { const s = sub(d); return s === null ? null : round(s - num(d.discount)); };
 const total = d => { const s = sub(d); return s === null ? null : round((s - num(d.discount)) * (1 + num(d.tax) / 100)); };
+// Prices are listed before discounts; the service discounts and the extra discount are taken off together.
+const quoteDiscount = c => c.quote ? round((c.quote.items || []).reduce((n, i) => n + lineOff(i), num(c.quote.discount))) : 0;
 const advance = d => { const t = total(d); return t === null || !has(d.advance) ? null : round(t * num(d.advance) / 100); };
 const totals = [
-  field('sub', 'Subtotal ({cur})', 'calc', 2, '', { calc: sub }), field('discount', 'Discount ({cur})', 'money', 2, c => num(c.quote?.discount) ? String(num(c.quote.discount)) : ''), field('tax', 'Tax (%)', 'number', 2, c => String(num(c.quote ? c.quote.tax_rate : c.biz.tax_rate) || '')),
-  field('total', 'Total ({cur})', 'calc', 2, '', { calc: total, strong: true }), field('advance', 'Advance (%)', 'number', 2, advanceShare), field('advance_sum', 'Advance ({cur})', 'calc', 2, '', { calc: advance, strong: true }),
-  field('balance', 'Balance after the advance ({cur})', 'calc', 2, '', { calc: d => { const a = advance(d); return a === null ? null : round(total(d) - a); } })
+  field('sub', 'Gross total ({cur})', 'calc', 2, '', { calc: sub }), field('discount', 'Total discount ({cur})', 'money', 2, c => quoteDiscount(c) ? String(quoteDiscount(c)) : ''), field('net', 'Net total ({cur})', 'calc', 2, '', { calc: net }),
+  field('tax', 'Tax (%)', 'number', 2, c => String(num(c.quote ? c.quote.tax_rate : c.biz.tax_rate) || '')), field('total', 'Total ({cur})', 'calc', 2, '', { calc: total, strong: true }), field('advance', 'Advance (%)', 'number', 2, advanceShare),
+  field('advance_sum', 'Advance ({cur})', 'calc', 2, '', { calc: advance, strong: true }), field('balance', 'Balance after the advance ({cur})', 'calc', 2, '', { calc: d => { const a = advance(d); return a === null ? null : round(total(d) - a); } })
 ];
 const priceTable = (rows, hint) => field('items', 'Prices', 'table', 6, c => { const r = quoteRows(c); return r.length ? r : rows.map(item => ({ item })); }, { bare: 'item', hint, cols: [col('item', 'Service', 5), col('qty', 'Quantity or how often', 2.4), col('amount', 'Amount ({cur})', 2, 'money')] });
 

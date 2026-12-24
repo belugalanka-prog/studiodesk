@@ -148,7 +148,8 @@ dialog.modal-backdrop::backdrop{background:rgb(0 0 0/.45)}
 .lines{display:grid;gap:8px}.line-total{font-weight:600;text-align:right;white-space:nowrap}
 .add-line{margin:10px 0 4px}.builder-foot{margin-top:14px}
 .totals,.builder-totals{margin:16px 0 0 auto;width:min(320px,100%);display:grid;gap:8px;font-variant-numeric:tabular-nums}
-.totals div,.builder-totals div{display:flex;justify-content:space-between}.totals .grand,.builder-totals .grand{border-top:1px solid var(--line);padding-top:10px;font-size:16px}
+.totals div,.builder-totals div{display:flex;justify-content:space-between}.totals .part,.builder-totals .part{color:var(--muted);font-size:12px;padding-left:12px}.totals .part b,.builder-totals .part b{font-weight:400}
+.totals .grand,.builder-totals .grand{border-top:1px solid var(--line);padding-top:10px;font-size:16px}
 
 /* ---------- details ---------- */
 .kvs{display:grid;gap:13px}.kv-wide{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:16px}
@@ -243,4 +244,8 @@ dialog.modal-backdrop::backdrop{background:rgb(0 0 0/.45)}
   .cal-cell{min-height:58px;padding:4px}.cal-head span{padding:6px 4px;text-align:center}.cal-chip{height:7px;padding:0;font-size:0;border-radius:4px}.cal-add{opacity:1;padding:0 2px}#crumb-title{display:none}#crumb-brand:not(:empty)::after{content:none}.cal-more{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
-@media print{.sidebar,.topbar,.head-actions,.toast,.banner,.page-head p{display:none!important}.main{margin:0;padding:0;max-width:none}html,body{background:#fff!important;color:#000}.panel{border-color:#ccc;break-inside:avoid}}
+@media print{.sidebar,.topbar,.head-actions,.toast,.banner,.page-head p{display:none!important}.main{margin:0;padding:0;max-width:none}html,body{background:#fff!important;color:#000}.panel{border-color:#ccc;break-inside:avoid}
+  /* a printed invoice is the sheet and where to pay, not the page around it */
+  .main:has(.invoice-sheet) :is(.page-head,.panel:not(.invoice-sheet):not(:has(.notes)),.panel-head p,select){display:none!important}
+  .main:has(.invoice-sheet) .panel{padding:0 0 12px;border:0;margin:0}.invoice-sheet td,.invoice-sheet th{padding-top:6px;padding-bottom:6px}}
+@page{size:A4;margin:12mm}

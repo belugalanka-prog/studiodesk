@@ -4,7 +4,7 @@ const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'
 ];
 import { FONTS, asset, contrast, fontsOf, mix, onColor, palette, rgb } from './brands.js';
-import { lineNet, lineOff, percentOf } from './line-discount.js';
+import { lineNet, lineOff, percentOf, savedRows } from './line-discount.js';
 let loading;
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -105,8 +105,21 @@ function kit(pdf, biz, thanks) {
   return { W, H, M, R, name, lines, wrap, text, label, topBar, footers, letterhead };
 }
 
+/** Draws with roomy spacing first, then tighter, and keeps the roomiest version with the fewest pages: one page unless it really does not fit. */
+async function fewestPages(levels, draw) {
+  let best = null;
+  for (let i = 0; i < levels.length; i++) {
+    const pdf = await draw(levels[i]), pages = pdf.getNumberOfPages();
+    if (!best || pages < best.pages) best = { pdf, pages };
+    if (best.pages === 1) break;
+  }
+  return best.pdf;
+}
+// pad: above and below each service · gap: between the blocks · row: height of a totals row · sign: space above the signature · line: height of a detail line
+const SPACING = [{ pad: 9, gap: 26, row: 20, sign: 56, size: 9, line: 11 }, { pad: 6, gap: 18, row: 17, sign: 48, size: 9, line: 11 }, { pad: 4, gap: 13, row: 15, sign: 42, size: 8.5, line: 10 }, { pad: 2.5, gap: 10, row: 13.5, sign: 40, size: 8, line: 9.2 }];
+
 /** Draws an invoice or a quotation onto a jsPDF instance. */
-function drawDocument(pdf, kind, data, { logo, sig } = {}) {
+function drawDocument(pdf, kind, data, { logo, sig } = {}, sp = SPACING[0]) {
   const isInv = kind === 'invoice';
   const { doc: d, items, payments = [], biz = {}, client = {}, project } = data;
   const cur = biz.currency || 'LKR';
@@ -133,7 +146,7 @@ function drawDocument(pdf, kind, data, { logo, sig } = {}) {
   metaRow('CURRENCY', cur); metaRow('PROJECT', project);
 
   // ---- items
-  const startY = Math.max(y0 + 29 + from.length * 10.5, btY + billRest.length * 10.5 + 12, my) + 22;
+  const startY = Math.max(y0 + 29 + from.length * 10.5, btY + billRest.length * 10.5 + 12, my) + sp.gap - 4;
   const hasOff = items.some(lineOff), last = hasOff ? 5 : 4;                 // the discount column only shows when a service has one
   const colW = { no: 36, qty: 44, rate: hasOff ? 80 : 88, off: hasOff ? 84 : 0, amt: hasOff ? 88 : 92 }; colW.desc = R - M - colW.no - colW.qty - colW.rate - colW.off - colW.amt;
   const offText = x => lineOff(x) ? `(${num(lineOff(x))})${percentOf(x) ? `\n${percentOf(x)}` : ''}` : '-';
@@ -142,7 +155,7 @@ function drawDocument(pdf, kind, data, { logo, sig } = {}) {
     head: [['NO', 'DESCRIPTION', 'QTY', 'RATE', ...(hasOff ? ['DISCOUNT'] : []), 'AMOUNT']],
     body: items.map((x, i) => [String(i + 1).padStart(2, '0'), '', String(Number(x.quantity)), num(x.unit_price), ...(hasOff ? [offText(x)] : []), num(lineNet(x))]),
     theme: 'plain',
-    styles: { font: BODY, fontSize: 9, cellPadding: { top: 9, bottom: 9, left: 8, right: 8 }, textColor: INK, valign: 'top' },
+    styles: { font: BODY, fontSize: sp.size, cellPadding: { top: sp.pad, bottom: sp.pad, left: 8, right: 8 }, textColor: INK, valign: 'top' }, rowPageBreak: 'avoid',
     headStyles: { fillColor: BAR, textColor: ON_BAR, fontStyle: 'bold', fontSize: 7.5, cellPadding: { top: 7, bottom: 7, left: 8, right: 8 } },
     columnStyles: { 0: { cellWidth: colW.no, textColor: MUTED }, 1: { cellWidth: colW.desc }, 2: { cellWidth: colW.qty, halign: 'right' }, 3: { cellWidth: colW.rate, halign: 'right' }, ...(hasOff ? { 4: { cellWidth: colW.off, halign: 'right', textColor: RED } } : {}), [last]: { cellWidth: colW.amt, halign: 'right' } },
     didParseCell: h => {
@@ -152,14 +165,14 @@ function drawDocument(pdf, kind, data, { logo, sig } = {}) {
         const title = wrap(ls[0] || '-', colW.desc - 16, 9.5, true);
         const sub = ls.slice(1).flatMap(l => wrap(`•  ${l.replace(/^[•\-*]\s*/, '')}`, colW.desc - 24, 8));
         h.cell.custom = { title, sub };
-        h.cell.styles.minCellHeight = 18 + title.length * 12 + sub.length * 11 + (sub.length ? 4 : 0);
+        h.cell.styles.minCellHeight = sp.pad * 2 + title.length * (sp.line + 1) + sub.length * sp.line + (sub.length ? 3 : 0);
       }
     },
     didDrawCell: h => {
       if (h.section === 'body' && h.column.index === 1 && h.cell.custom) {
-        const { title, sub } = h.cell.custom, x = h.cell.x + 8; let y = h.cell.y + 18;
-        text(title, x, y, { size: 9.5, bold: true, color: INK }); y += title.length * 12 + 2;
-        if (sub.length) text(sub, x + 4, y + 3, { size: 8 });
+        const { title, sub } = h.cell.custom, x = h.cell.x + 8; let y = h.cell.y + sp.pad + 8.5;
+        title.forEach(l => { text(l, x, y, { size: 9.5, bold: true, color: INK }); y += sp.line + 1; }); y += 1.5;
+        sub.forEach(l => { text(l, x + 4, y, { size: 8 }); y += sp.line; });
       }
       if (h.section === 'body' && h.column.index === last) { pdf.setDrawColor(...LINE); pdf.line(M, h.cell.y + h.cell.height, R, h.cell.y + h.cell.height); }
     },
@@ -168,55 +181,65 @@ function drawDocument(pdf, kind, data, { logo, sig } = {}) {
   });
 
   // ---- payment details (left) + totals (right)
-  const need = 190;
-  let y = pdf.lastAutoTable.finalY + 26;
-  if (y + need > H - 80) { pdf.addPage(); topBar(); y = 50; }
-  const top = y, tx = W - M - 215, boxW = tx - M - 28;
+  const END = H - 70, tx = W - M - 215, boxW = tx - M - 28;
   const paid = payments.filter(p => p.verified).reduce((n, p) => n + Number(p.amount), 0);
   const tax = Number(d.tax_rate) ? d.total - (d.subtotal - d.discount) : 0;
   const due = d.status === 'Void' ? 0 : Math.max(0, d.total - paid);
+  // On a quotation without tax the net total is the figure in the bar, so it is not written twice.
+  const sums = savedRows(d, items), hasNet = sums.some(r => r.kind === 'net'), netInBar = hasNet && !tax && !isInv, shown = sums.filter(r => !(netInBar && r.kind === 'net'));
+  const showTotal = paid > 0 && (tax || !hasNet), part = sp.row - 3;
+  const sumsH = 8 + shown.reduce((n, r) => n + (r.kind === 'part' ? part : sp.row), 0) + (tax ? sp.row : 0) + (showTotal ? sp.row : 0) + (paid > 0 ? sp.row : 0) + 40;
+  const bankRows = [], bankNotes = [];
+  if (isInv) lines(biz.bank_details).forEach(l => { const m = l.match(/^([^:]{1,28}):\s*(.+)$/); m ? bankRows.push([m[1], m[2]]) : bankNotes.push(l); });
+  const noteL = bankNotes.flatMap(l => wrap(l, boxW - 28, 8)), vals = bankRows.map(([, v]) => wrap(v, boxW - 100, 8.5, true));
+  const bankH = bankRows.length + noteL.length ? 34 + vals.reduce((n, v) => n + 7 + v.length * 11, 0) + (noteL.length ? 14 + noteL.length * 11 : 0) + 8 : 0;
+  let y = pdf.lastAutoTable.finalY + sp.gap;
+  if (y + Math.max(sumsH, bankH) > END) { pdf.addPage(); topBar(); y = 50; }
+  const top = y;
   let ty = top + 8;
-  const trow = (l, v, color = MUTED) => { text(l, tx, ty, { size: 9 }); text(v, R, ty, { size: 9, color, align: 'right' }); ty += 20; };
-  trow('Subtotal', num(d.subtotal), INK);
-  if (Number(d.discount)) trow('Discount', `(${num(d.discount)})`, RED);
+  const trow = (l, v, color = MUTED) => { text(l, tx, ty, { size: 9 }); text(v, R, ty, { size: 9, color, align: 'right' }); ty += sp.row; };
+  shown.forEach(r => {
+    if (r.kind === 'part') { text(r.label, tx + 10, ty, { size: 8 }); text(`(${num(r.value)})`, R, ty, { size: 8, align: 'right' }); ty += part; }
+    else trow(r.label, r.kind === 'off' ? `(${num(r.value)})` : num(r.value), r.kind === 'off' ? RED : INK);
+  });
   if (tax) trow(`Tax (${Number(d.tax_rate)}%)`, num(tax), INK);
-  if (paid > 0) trow('Total', num(d.total), INK), trow('Paid', `(${num(paid)})`, INK);
+  if (showTotal) trow('Total', num(d.total), INK);
+  if (paid > 0) trow('Paid', `(${num(paid)})`, INK);
   ty += 2;
   pdf.setFillColor(...BAR); pdf.roundedRect(tx, ty, R - tx, 38, 3, 3, 'F');
-  text(isInv ? 'TOTAL DUE' : 'TOTAL', tx + 14, ty + 23, { size: 8, bold: true, color: ON_BAR });
+  text(isInv ? 'TOTAL DUE' : netInBar ? 'NET TOTAL' : 'TOTAL', tx + 14, ty + 23, { size: 8, bold: true, color: ON_BAR });
   text(`${cur} ${num(due)}`, R - 14, ty + 24, { size: 14, bold: true, color: ON_BAR, align: 'right' });
   ty += 38;
 
-  let bankH = 0;
-  if (isInv && biz.bank_details) {
-    const rows = [], notes = [];
-    lines(biz.bank_details).forEach(l => { const m = l.match(/^([^:]{1,28}):\s*(.+)$/); m ? rows.push([m[1], m[2]]) : notes.push(l); });
-    const noteL = notes.flatMap(l => wrap(l, boxW - 28, 8)), vals = rows.map(([, v]) => wrap(v, boxW - 100, 8.5, true)), rowsH = vals.reduce((n, v) => n + 7 + v.length * 11, 0);
-    bankH = 34 + rowsH + (noteL.length ? 14 + noteL.length * 11 : 0) + 8;
+  if (bankH) {
     pdf.setFillColor(...BOX); pdf.roundedRect(M, top, boxW, bankH, 4, 4, 'F');
     label('PAYMENT DETAILS', M + 14, top + 20);
     let by = top + 40;
-    rows.forEach(([k], n) => { text(k, M + 14, by, { size: 8.5 }); text(vals[n], M + 86, by, { size: 8.5, bold: true, color: INK }); by += 7 + vals[n].length * 11; });
+    bankRows.forEach(([k], n) => { text(k, M + 14, by, { size: 8.5 }); text(vals[n], M + 86, by, { size: 8.5, bold: true, color: INK }); by += 7 + vals[n].length * 11; });
     if (noteL.length) text(noteL, M + 14, by + 6, { size: 8 });
   }
   y = Math.max(ty, top + bankH);
 
   if (d.notes) {
-    y += 22; if (y > H - 130) { pdf.addPage(); topBar(); y = 50; } label('NOTES', M, y);
-    const nl = wrap(d.notes, R - M, 8.5); text(nl, M, y + 12, { size: 8.5, color: INK }); y += 12 + nl.length * 11;
+    const nl = wrap(d.notes, R - M, 8.5), fresh = () => { pdf.addPage(); topBar(); y = 50; };
+    y += sp.gap - 4; if (y + 12 + Math.min(nl.length, 4) * 11 > END) fresh();
+    label('NOTES', M, y); y += 12;
+    nl.forEach(l => { if (y > END) fresh(); text(l, M, y, { size: 8.5, color: INK }); y += 11; });
   }
 
   // ---- signature
   if (isInv) {
-  let sy = Math.max(y + 56, 560);
-  if (sy + 90 > H - 70) { pdf.addPage(); topBar(); sy = 140; }
+  const signName = data.signer ? data.signer.name : biz.signatory_name;
+  const under = [data.signer ? data.signer.title : biz.signatory_title, name].filter(Boolean).flatMap(l => wrap(l, 230, 8.5)), depth = (signName ? 43 : 28) + Math.max(0, under.length - 1) * 10.5;
+  let sy = y + sp.sign;
+  if (sy + depth > END) { pdf.addPage(); topBar(); sy = 140; }
+  else sy = Math.max(sy, Math.min(560, END - depth));             // on a short invoice the signature sits lower on the page
   if (sig) { const sh = 34, sw = Math.min(150, sh * sig.w / sig.h), shh = sw * sig.h / sig.w; pdf.addImage(sig.data, 'PNG', M + 2, sy - shh - 2, sw, shh); }
   const lineW = 190;
   pdf.setDrawColor(...INK); pdf.line(M, sy, M + lineW, sy);
   label('AUTHORIZED SIGNATURE', M, sy + 13);
-  const signName = data.signer ? data.signer.name : biz.signatory_name;
   if (signName) text(signName, M, sy + 30, { size: 10, bold: true, color: INK });
-  text([data.signer ? data.signer.title : biz.signatory_title, name].filter(Boolean).flatMap(l => wrap(l, 230, 8.5)), M, sy + (signName ? 43 : 28), { size: 8.5 });
+  text(under, M, sy + (signName ? 43 : 28), { size: 8.5 });
   text(fmtLong(d.issue_date), colC, sy - 4, { size: 9.5, color: INK });
   pdf.line(colC, sy, R, sy); label('DATE', colC, sy + 13);
   }
@@ -230,9 +253,12 @@ function drawDocument(pdf, kind, data, { logo, sig } = {}) {
  */
 export async function downloadPDF(kind, data) {
   await ensureLibs();
-  const biz = data.biz || {}, pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
-  const [logo, sig] = await Promise.all([loadImage(biz.logo), loadImage(biz.signature), useLook(pdf, biz, data)]);
-  drawDocument(pdf, kind, data, { logo, sig: data.signer?.noSig ? null : sig });
+  const biz = data.biz || {}, [logo, sig] = await Promise.all([loadImage(biz.logo), loadImage(biz.signature)]);
+  const pdf = await fewestPages(SPACING, async sp => {
+    const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    await useLook(pdf, biz, data); drawDocument(pdf, kind, data, { logo, sig: data.signer?.noSig ? null : sig }, sp);
+    return pdf;
+  });
   pdf.save(`${data.number}${data.client?.name ? '-' + safeName(data.client.name) : ''}.pdf`);
 }
 
@@ -391,9 +417,17 @@ export const unprintable = v => !latin(v);
 /** data: { doc: printable() from documents.js, heading, number, biz, client } */
 export async function downloadDocument(data) {
   await ensureLibs();
-  const { doc, biz = {}, client } = data;
-  const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
-  const [logo] = await Promise.all([loadImage(biz.logo), useLook(pdf, biz, data)]);
+  const { biz = {}, client } = data, logo = await loadImage(biz.logo);
+  const pdf = await fewestPages([1, .92, .85], async k => {
+    const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    await useLook(pdf, biz, data); drawClientDocument(pdf, data, logo, k);
+    return pdf;
+  });
+  pdf.save(`${[data.number, data.heading, client?.name].filter(Boolean).map(safeName).filter(Boolean).join('-') || 'document'}.pdf`);
+}
+/** k: 1 = roomy; smaller brings the lines and letters closer together. */
+function drawClientDocument(pdf, data, logo, k) {
+  const { doc, biz = {} } = data, small = .6 + .4 * k;             // letters shrink less than the space between them
   const { H, M, R, wrap, text, topBar, footers: allFooters, letterhead } = kit(pdf, biz, 'Confidential'), FULL = R - M, GAP = 20, END = H - 68;
   letterhead(logo, '', data.number || '');
   text(doc.title, M, 128, { size: 21, bold: true, color: ACCENT, head: true });
@@ -406,19 +440,19 @@ export async function downloadDocument(data) {
   /** One row of labelled lines. A long answer makes the whole row taller. */
   const lineRow = row => {
     const cells = row.map(b => ({ ...b, width: FULL * b.w / 6 - (b.w === 6 ? 0 : GAP * (1 - b.w / 6)) }));
-    cells.forEach(b => { b.ls = b.text ? b.text.split(/\r?\n/).flatMap(l => wrap(l || ' ', b.width - 2, b.strong ? 10.5 : 9.5, b.strong)) : []; b.lab = wrap(b.label, b.width, 7.5); });
-    const lab = Math.max(...cells.map(b => b.lab.length)) * 9, n = Math.max(...cells.map(b => b.ls.length || (b.lines || 1))), h = lab + n * 12.5 + (cells.some(b => b.tall) ? 15 : 3);
+    cells.forEach(b => { b.ls = b.text ? b.text.split(/\r?\n/).flatMap(l => wrap(l || ' ', b.width - 2, (b.strong ? 10.5 : 9.5) * small, b.strong)) : []; b.lab = wrap(b.label, b.width, 7.5); });
+    const lab = Math.max(...cells.map(b => b.lab.length)) * 9, step = 12.5 * k, n = Math.max(...cells.map(b => b.ls.length || (b.lines || 1))), h = lab + (n - 1) * step + 12.5 + (cells.some(b => b.tall) ? 15 : 3);
     // An answer longer than a page is the only thing that is ever split.
     if (h > END - 60) { const b = cells[0]; text(b.lab, M, y + 7, { size: 7.5 }); y += lab + 12; b.ls.forEach(l => { room(13); text(l, M, y, { size: 9.5, color: INK }); y += 12.5; }); y += 6; return; }
-    room(h + 6);
+    room(h + 6 * k);
     let x = M; const top = y;
     cells.forEach(b => {
       text(b.lab, x, top + 7, { size: 7.5 });
-      if (b.ls.length) text(b.ls, x, top + lab + 10, { size: b.strong ? 10.5 : 9.5, bold: !!b.strong, color: INK });
+      if (b.ls.length) b.ls.forEach((l, i) => text(l, x, top + lab + 10 + i * step, { size: (b.strong ? 10.5 : 9.5) * small, bold: !!b.strong, color: INK }));
       if (!b.ls.length && b.lines > 1) { y = top + lab + 13; rule(x, b.width); }
       y = top + h; rule(x, b.width); x += b.width + GAP;
     });
-    y = top + h + 6;
+    y = top + h + 6 * k;
   };
   doc.sections.forEach((s, no) => {
     const last = s.blocks.some(b => b.tall);
@@ -431,10 +465,10 @@ export async function downloadDocument(data) {
       if (b.t === 'line') { if (used + b.w > 6) flush(); row.push(b); used += b.w; if (used === 6) flush(); continue; }
       flush();
       if (b.t === 'clause') {
-        const ls = b.text.split(/\r?\n/).flatMap(l => wrap(l || ' ', FULL, 8.8));
-        room((b.label ? 13 : 0) + Math.min(ls.length, 4) * 11.5);
+        const ls = b.text.split(/\r?\n/).flatMap(l => wrap(l || ' ', FULL, 8.8 * small));
+        room((b.label ? 13 : 0) + Math.min(ls.length, 4) * 11.5 * k);
         if (b.label) { text(b.label, M, y + 6, { size: 9, bold: true, color: INK }); y += 12.5; }
-        ls.forEach(l => { room(12); text(l, M, y + 6, { size: 8.8, color: INK }); y += 11.5; }); y += 4;
+        ls.forEach(l => { room(12); text(l, M, y + 6, { size: 8.8 * small, color: INK }); y += 11.5 * k; }); y += 4 * k;
       }
       if (b.t === 'choice') {
         room(30); text(b.label, M, y + 7, { size: 7.5 }); y += 13; let x = M;
@@ -450,18 +484,17 @@ export async function downloadDocument(data) {
         const units = b.cols.reduce((n, c) => n + c.w, 0);
         pdf.autoTable({
           startY: y - 2, head: [b.cols.map(c => c.label)], body: b.body, theme: 'plain', rowPageBreak: 'avoid',
-          styles: { font: BODY, fontSize: 9, cellPadding: { top: 4, bottom: 4, left: 8, right: 8 }, textColor: INK, valign: 'top', overflow: 'linebreak', minCellHeight: 18 },
+          styles: { font: BODY, fontSize: 9 * small, cellPadding: { top: 4 * k * k, bottom: 4 * k * k, left: 8, right: 8 }, textColor: INK, valign: 'top', overflow: 'linebreak', minCellHeight: 18 * k },
           headStyles: { fillColor: BAR, textColor: ON_BAR, fontStyle: 'bold', fontSize: 8, valign: 'middle' },
           columnStyles: Object.fromEntries(b.cols.map((c, i) => [i, { cellWidth: FULL * c.w / units, halign: c.right ? 'right' : 'left' }])),
           didParseCell: h => { if (h.section === 'head' && b.cols[h.column.index]?.right) h.cell.styles.halign = 'right'; },
           didDrawCell: h => { if (h.section === 'body' && h.column.index === b.cols.length - 1) { pdf.setDrawColor(...LINE); pdf.line(M, h.cell.y + h.cell.height, R, h.cell.y + h.cell.height); } },
           didDrawPage: () => topBar(), margin: { left: M, right: M, top: 36, bottom: H - END }
         });
-        y = pdf.lastAutoTable.finalY + 9;
+        y = pdf.lastAutoTable.finalY + 9 * k;
       }
     }
-    flush(); y += 3;
+    flush(); y += 3 * k;
   });
   allFooters();
-  pdf.save(`${[data.number, data.heading, client?.name].filter(Boolean).map(safeName).filter(Boolean).join('-') || 'document'}.pdf`);
 }

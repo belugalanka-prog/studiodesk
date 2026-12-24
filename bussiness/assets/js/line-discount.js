@@ -17,3 +17,21 @@ export function readDiscount(typed, gross) {
 export const lineOff = x => Number(x.discount || 0);
 export const lineNet = x => x.quantity * x.unit_price - lineOff(x);
 export const percentOf = x => x.discount_percent == null ? '' : `${Number(x.discount_percent)}%`;
+
+/**
+ * The rows above the tax and the final total: before discounts, what came off, after discounts.
+ * gross = all lines before any discount, onLines = the service discounts together, onTotal = the discount on the total.
+ * kind: '' | 'part' (one of the two discounts) | 'off' (all discounts together) | 'net'. Without a discount there is only a subtotal.
+ */
+export function totalRows(gross, onLines, onTotal) {
+  const off = r2(Number(onLines) + Number(onTotal));
+  if (!off) return [{ label: 'Subtotal', value: gross, kind: '' }];
+  return [
+    { label: 'Gross total', value: gross, kind: '' },
+    ...(Number(onLines) && Number(onTotal) ? [{ label: 'Service discounts', value: onLines, kind: 'part' }, { label: 'Extra discount', value: onTotal, kind: 'part' }] : []),
+    { label: 'Total discount', value: off, kind: 'off' },
+    { label: 'Net total', value: r2(gross - off), kind: 'net' }
+  ];
+}
+/** The same for a saved quotation or invoice. Its subtotal is what is left after the service discounts. */
+export const savedRows = (doc, items) => { const onLines = r2(items.reduce((n, x) => n + lineOff(x), 0)); return totalRows(r2(Number(doc.subtotal) + onLines), onLines, Number(doc.discount)); };

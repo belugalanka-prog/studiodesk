@@ -5,7 +5,7 @@ import { DOCS, DOC_STATUSES, fieldsOf, prefill, printable } from './documents.js
 import { BANK_ACCOUNTS } from './branding.js';
 import { downloadCSV } from './csv.js';
 import { icon } from './icons.js';
-import { lineNet, lineOff, percentOf, readDiscount } from './line-discount.js';
+import { lineNet, lineOff, percentOf, readDiscount, savedRows, totalRows } from './line-discount.js';
 import { ALL, BUILT_IN, FONTS, COLOR_FIELDS, applyLook, asset, cacheBrands, cachedBrands, contrast, cssVars, fontVars, fontsHref, fontsOf, forgetBrands, isDark, isHex, logoHTML, markHTML, onColor, palette, saveActive, savedActive, saveSlug, tokens } from './brands.js';
 
 /* ---------- setup ---------- */
@@ -405,6 +405,12 @@ const linesTable = items => {
   const off = items.some(lineOff);
   return tableHTML(['DESCRIPTION', 'QTY', 'UNIT PRICE', ...(off ? ['DISCOUNT'] : []), 'AMOUNT'], items.map(x => `<tr><td>${h(x.description)}</td><td>${x.quantity}</td><td>${money(x.unit_price)}</td>${off ? `<td>${lineOff(x) ? `<div>−${money(lineOff(x))}${percentOf(x) ? `<div class="sub-cell">${percentOf(x)}</div>` : ''}</div>` : '—'}</td>` : ''}<td>${money(lineNet(x))}</td></tr>`).join(''), 'No line items.');
 };
+/** Gross, discounts, net, tax and total. Without tax the net total is the total, so it is written once. */
+const sumsHTML = (rows, taxRate, tax, total, last = true) => {
+  const netIsTotal = !taxRate && rows.some(r => r.kind === 'net'), end = last ? 'grand' : '';
+  return (netIsTotal ? rows.slice(0, -1) : rows).map(r => `<div class="${r.kind}"><span>${r.label}</span><b>${r.kind === 'part' || r.kind === 'off' ? '−' : ''}${money(r.value)}</b></div>`).join('')
+    + (taxRate ? `<div><span>Tax (${Number(taxRate)}%)</span><b>${money(tax)}</b></div>` : '') + `<div class="${end}"><span>${netIsTotal ? 'Net total' : 'Total'}</span><b>${money(total)}</b></div>`;
+};
 const letterhead = biz => `<div class="letterhead"><div class="letter-logo">${logoHTML(biz, false)}</div>${biz.logo ? `<b>${h(biz.business_name)}</b>` : ''}<p class="sub-cell">${[h(biz.address).replace(/\n/g, '<br>'), [biz.email, biz.phone].filter(Boolean).map(h).join(' · ')].filter(Boolean).join('<br>')}</p></div>`;
 async function invoiceDetails() {
   const id = params.get('id');
@@ -420,7 +426,7 @@ async function invoiceDetails() {
   const payHow = owing ? panel('How to pay', 'Pay by bank transfer, then upload your slip so we can confirm it quickly.', `${bank ? `<p class="desc notes">${h(bank)}</p>` : ''}<div class="head-actions">${isHttps(biz.payment_link) ? `<a class="button primary" href="${h(biz.payment_link)}" target="_blank" rel="noopener noreferrer">Pay online</a>` : ''}<button class="button ${isHttps(biz.payment_link) ? '' : 'primary'}" data-create="slip" data-invoice="${i.id}" data-amount="${bal}">Upload transfer slip</button></div>`) : '';
   const payPanel = panel('Where the client pays', 'Printed on the PDF and shown to the client in the portal.', `${state.multi ? `<select class="field" data-change="pay-account" data-id="${i.id}" aria-label="Bank account for this invoice"><option value="">${h(biz.business_name)} (its own bank details)</option>${BANK_ACCOUNTS.map(a => `<option value="${h(a.id)}" ${a.id === i.pay_account ? 'selected' : ''}>${h(a.label)}</option>`).join('')}</select>` : ''}${bank ? `<p class="desc notes">${h(bank)}</p>` : `<div class="banner">No bank details for ${h(biz.business_name)} yet, so this invoice does not say where to pay. <a href="${state.multi ? `businesses.html?id=${h(biz.id)}` : 'settings.html'}">Add them</a></div>`}`);
   const slipPanel = slips.length ? panel('Transfer slips', clientMode ? 'Slips you uploaded' : 'Uploaded by the client', tableHTML(['UPLOADED', 'AMOUNT', 'REFERENCE', 'STATUS', ''], slips.map(sl => `<tr><td>${date(sl.created_at)}</td><td>${money(sl.amount)}</td><td>${h(sl.reference || '—')}</td><td><span class="badge ${sl.status === 'Confirmed' ? 'green' : sl.status === 'Rejected' ? 'red' : 'orange'}" title="${h(sl.reviewer_note || '')}">${sl.status}</span>${sl.reviewer_note ? `<div class="sub-cell">${h(sl.reviewer_note)}</div>` : ''}</td><td class="row-actions">${slipButtons(sl)}</td></tr>`).join(''), '')) : '';
-  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(biz)}<div class="inv-meta"><b>${invNo(i)}</b><div>${badge(invStatus(i))}</div><div class="sub-cell">Issued ${date(i.issue_date)} · Due ${date(i.due_date)}</div></div></div><div class="kvs kv-wide">${kv('Bill to', h(i.clients?.name))}${kv('Email', h(i.clients?.email))}${kv('Project', h(i.projects?.title))}${kv('Terms', h(i.payment_terms))}</div>${linesTable(items)}<div class="totals"><div><span>Subtotal</span><b>${money(i.subtotal)}</b></div>${Number(i.discount) ? `<div><span>Discount</span><b>−${money(i.discount)}</b></div>` : ''}${Number(i.tax_rate) ? `<div><span>Tax (${i.tax_rate}%)</span><b>${money(i.total - (i.subtotal - i.discount))}</b></div>` : ''}<div><span>Total</span><b>${money(i.total)}</b></div><div><span>Paid</span><b>${money(paid)}</b></div><div class="grand"><span>Balance due</span><b>${i.status === 'Void' ? '—' : money(bal)}</b></div></div>${i.notes ? `<p class="desc notes">${h(i.notes)}</p>` : ''}</div>${clientMode ? '' : payPanel}${panel('Payments', '', tableHTML(['DATE', 'METHOD', 'REFERENCE', 'AMOUNT', 'STATUS', ...(clientMode ? [] : [''])], payments.map(p => `<tr><td>${date(p.paid_at)}</td><td>${h(p.method)}</td><td>${h(p.reference || '—')}</td><td>${money(p.amount)}</td><td><span class="badge ${p.verified ? 'green' : 'orange'}">${p.verified ? 'Verified' : 'Pending'}</span></td>${clientMode ? '' : `<td class="row-actions"><button class="button danger" data-action="delete-payment" data-id="${p.id}" data-amount="${p.amount}">Remove</button></td>`}</tr>`).join(''), 'No payments recorded yet.'))}${payHow}${slipPanel}`);
+  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(biz)}<div class="inv-meta"><b>${invNo(i)}</b><div>${badge(invStatus(i))}</div><div class="sub-cell">Issued ${date(i.issue_date)} · Due ${date(i.due_date)}</div></div></div><div class="kvs kv-wide">${kv('Bill to', h(i.clients?.name))}${kv('Email', h(i.clients?.email))}${kv('Project', h(i.projects?.title))}${kv('Terms', h(i.payment_terms))}</div>${linesTable(items)}<div class="totals">${sumsHTML(savedRows(i, items), Number(i.tax_rate), i.total - (i.subtotal - i.discount), i.total, false)}<div><span>Paid</span><b>${money(paid)}</b></div><div class="grand"><span>Balance due</span><b>${i.status === 'Void' ? '—' : money(bal)}</b></div></div>${i.notes ? `<p class="desc notes">${h(i.notes)}</p>` : ''}</div>${clientMode ? '' : payPanel}${panel('Payments', '', tableHTML(['DATE', 'METHOD', 'REFERENCE', 'AMOUNT', 'STATUS', ...(clientMode ? [] : [''])], payments.map(p => `<tr><td>${date(p.paid_at)}</td><td>${h(p.method)}</td><td>${h(p.reference || '—')}</td><td>${money(p.amount)}</td><td><span class="badge ${p.verified ? 'green' : 'orange'}">${p.verified ? 'Verified' : 'Pending'}</span></td>${clientMode ? '' : `<td class="row-actions"><button class="button danger" data-action="delete-payment" data-id="${p.id}" data-amount="${p.amount}">Remove</button></td>`}</tr>`).join(''), 'No payments recorded yet.'))}${payHow}${slipPanel}`);
 }
 
 /* ---------- modal forms ---------- */
@@ -892,7 +898,7 @@ async function showBuilder(kind, preset = {}) {
     <button type="button" class="button add-line" data-add-line>＋ Add line</button>${hasLineDiscounts ? '' : '<p class="sub-cell">To give a discount on each service, run <code>supabase/service-discounts.sql</code> in the Supabase SQL Editor.</p>'}
     <div class="form-grid builder-foot">
       <label class="wide">Notes<textarea class="field" name="notes" placeholder="${isInv ? 'Thank-you note, delivery details…' : 'Scope, exclusions, timeline…'}"></textarea></label>
-      <label>Discount on the total (amount)<input class="field" name="discount" type="number" min="0" step=".01" placeholder="0"></label>
+      <label>Extra discount on the total (amount)<input class="field" name="discount" type="number" min="0" step=".01" placeholder="0"></label>
       <label>Tax (%)<input class="field" name="tax_rate" type="number" min="0" step=".01" value="${defTax}"></label>
     </div>
     <div class="builder-totals" id="builder-totals"></div>
@@ -904,11 +910,11 @@ async function showBuilder(kind, preset = {}) {
   const lineGross = l => (Number(l.querySelector('[data-qty]').value) || 0) * (Number(l.querySelector('[data-price]').value) || 0);
   const lineDiscount = l => readDiscount(l.querySelector('[data-off]')?.value, lineGross(l));
   const recalc = () => {
-    let sub = 0;
-    linesEl.querySelectorAll('.line').forEach(l => { const d = lineDiscount(l), t = lineGross(l) - (d.error ? 0 : d.amount); sub += t; l.querySelector('.line-total').textContent = money(t); });
+    let sub = 0, gross = 0;
+    linesEl.querySelectorAll('.line').forEach(l => { const d = lineDiscount(l), t = lineGross(l) - (d.error ? 0 : d.amount); sub += t; gross += lineGross(l); l.querySelector('.line-total').textContent = money(t); });
     const disc = Math.max(0, Number(form.elements.discount.value) || 0), tax = Math.max(0, Number(form.elements.tax_rate.value) || 0);
     const total = Math.round((sub - disc) * (1 + tax / 100) * 100) / 100;
-    form.querySelector('#builder-totals').innerHTML = `<div><span>Subtotal</span><b>${money(sub)}</b></div>${disc ? `<div><span>Discount</span><b>−${money(disc)}</b></div>` : ''}${tax ? `<div><span>Tax (${tax}%)</span><b>${money(total - (sub - disc))}</b></div>` : ''}<div class="grand"><span>Total</span><b>${money(total)}</b></div>`;
+    form.querySelector('#builder-totals').innerHTML = sumsHTML(totalRows(gross, gross - sub, disc), tax, total - (sub - disc), total);
     return { sub, disc, tax, total };
   };
   const setClient = id => { const keep = projectSel.value; clientSel.value = id || ''; projectSel.innerHTML = `<option value="">No project linked</option>${projectOptions(clientSel.value)}`; if ([...projectSel.options].some(o => o.value === keep)) projectSel.value = keep; };
@@ -975,7 +981,7 @@ async function showBuilder(kind, preset = {}) {
       if (items.some(x => !x.description)) throw new Error('Every line needs a description.');
       if (items.some(x => !(x.quantity > 0))) throw new Error('Quantities must be above zero.');
       const badOff = items.find(x => x.off.error); if (badOff) throw new Error(`${badOff.description}: ${badOff.off.error}`);
-      const { sub, disc, total } = recalc(); if (disc > sub) throw new Error('The discount is larger than the subtotal.');
+      const { sub, disc, total } = recalc(); if (disc > sub) throw new Error('The extra discount is larger than what is left after the service discounts.');
       if (!(total > 0)) throw new Error('The total must be above zero.');
       save.disabled = true; save.textContent = 'Saving…';
       const base = { p_client: clientSel.value, p_project: projectSel.value || null, p_items: items.map(({ off, ...x }) => ({ ...x, discount: off.amount, discount_percent: off.percent })), p_discount: Number(form.elements.discount.value || 0), p_tax_rate: Number(form.elements.tax_rate.value || 0), p_notes: form.elements.notes.value.trim() || null };
@@ -1018,7 +1024,7 @@ async function quotationDetails() {
   }
   follow(x); setHead(qNo(x), x.clients?.name || '');
   setAction(actions);
-  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(bizOf(x))}<div class="inv-meta"><b>${qNo(x)}</b><div>${badge(status)}</div><div class="sub-cell">Created ${date(x.created_at)} · Valid until ${date(x.valid_until)}</div></div></div><div class="kvs kv-wide">${kv('Prepared for', h(x.clients?.name))}${kv('Email', h(x.clients?.email))}${kv('Project', h(x.projects?.title))}${live ? kv('Invoice', `<a href="${clientMode ? 'client-' : ''}invoice-details.html?id=${live.id}">${invNo(live)}</a>`) : ''}</div>${linesTable(items)}<div class="totals"><div><span>Subtotal</span><b>${money(x.subtotal)}</b></div>${Number(x.discount) ? `<div><span>Discount</span><b>−${money(x.discount)}</b></div>` : ''}${Number(x.tax_rate) ? `<div><span>Tax (${x.tax_rate}%)</span><b>${money(x.total - (x.subtotal - x.discount))}</b></div>` : ''}<div class="grand"><span>Total</span><b>${money(x.total)}</b></div></div>${x.notes ? `<p class="desc notes">${h(x.notes)}</p>` : ''}</div>`);
+  content(`<div class="panel invoice-sheet"><div class="inv-head">${letterhead(bizOf(x))}<div class="inv-meta"><b>${qNo(x)}</b><div>${badge(status)}</div><div class="sub-cell">Created ${date(x.created_at)} · Valid until ${date(x.valid_until)}</div></div></div><div class="kvs kv-wide">${kv('Prepared for', h(x.clients?.name))}${kv('Email', h(x.clients?.email))}${kv('Project', h(x.projects?.title))}${live ? kv('Invoice', `<a href="${clientMode ? 'client-' : ''}invoice-details.html?id=${live.id}">${invNo(live)}</a>`) : ''}</div>${linesTable(items)}<div class="totals">${sumsHTML(savedRows(x, items), Number(x.tax_rate), x.total - (x.subtotal - x.discount), x.total)}</div>${x.notes ? `<p class="desc notes">${h(x.notes)}</p>` : ''}</div>`);
 }
 
 /* ---------- expenses ---------- */

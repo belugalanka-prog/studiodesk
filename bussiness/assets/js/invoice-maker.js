@@ -1,6 +1,6 @@
 // Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
 import { DEFAULTS, DEFAULT_PRESET_NAME, ACCOUNTS } from './invoice-defaults.js';
-import { readDiscount } from './line-discount.js';
+import { readDiscount, totalRows } from './line-discount.js';
 import { BUILT_IN, onColor, palette, rgb } from './brands.js';
 
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
@@ -43,12 +43,12 @@ function paintItems() {
   $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('[data-f=title]').value = S.items[i].title || ''; el.querySelector('[data-f=details]').value = S.items[i].details || ''; el.querySelector('[data-f=off]').value = S.items[i].off || ''; });
 }
 function calc() {
-  const sub = S.items.reduce((n, x) => n + net(x), 0), disc = Number(S.discount) || 0, total = Math.max(0, sub - disc), paid = Number(S.paid) || 0;
-  return { sub, disc, total, paid, bal: Math.max(0, total - paid) };
+  const sub = S.items.reduce((n, x) => n + net(x), 0), disc = Number(S.discount) || 0, all = S.items.reduce((n, x) => n + gross(x), 0), rows = totalRows(all, all - sub, disc), total = Math.max(0, sub - disc), paid = Number(S.paid) || 0;
+  return { rows, total, paid, bal: Math.max(0, total - paid) };
 }
 function paintTotals() {
   const c = calc();
-  $('#t-sub').textContent = fmt(c.sub); $('#t-grand').textContent = fmt(c.total); $('#t-bal').textContent = fmt(c.bal);
+  $('#t-sums').innerHTML = c.rows.map(r => `<div class="${r.kind}"><span>${r.label}</span><b>${r.kind === 'part' || r.kind === 'off' ? '−' : ''}${fmt(r.value)}</b></div>`).join(''); $('#t-grand').textContent = fmt(c.total); $('#t-bal').textContent = fmt(c.bal);
   $('#t-bal-row').style.display = c.paid > 0 ? '' : 'none';
   document.querySelectorAll('.item').forEach((el, i) => { el.querySelector('.tot').textContent = fmt(net(S.items[i])); });
   return c;
@@ -87,9 +87,17 @@ const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); retu
 let NAVY = [20, 40, 90], ON = [255, 255, 255];                    // set from the chosen business before each PDF
 const GREY = [244, 246, 250], LINE = [221, 226, 236], MUT = [110, 122, 150], INK = [28, 35, 55];
 
+// Roomy spacing first, then tighter: one page unless it really does not fit.
+const SPACING = [{ pad: 11, gap: 22, row: 18, sign: 14 }, { pad: 7, gap: 14, row: 16, sign: 8 }, { pad: 4, gap: 10, row: 14, sign: 2 }, { pad: 2, gap: 8, row: 13, sign: 0 }];
 async function makePDF() {
   const bad = S.items.find(it => readDiscount(it.off, gross(it)).error); if (bad) throw new Error(`${bad.title || 'Item'}: ${readDiscount(bad.off, gross(bad)).error}`);
   await ensureLibs();
+  let best = null;
+  for (const sp of SPACING) { const pdf = await drawPDF(sp); if (!best || pdf.getNumberOfPages() < best.getNumberOfPages()) best = pdf; if (best.getNumberOfPages() === 1) break; }
+  const safe = s => String(s || '').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
+  best.save(`${safe(S.invoiceNo) || 'Invoice'}${S.billName ? '-' + safe(S.billName).slice(0, 40) : ''}.pdf`);
+}
+async function drawPDF(sp) {
   const look = palette(BUILT_IN.find(b => b.slug === S.brand) || BUILT_IN[0]).document; NAVY = rgb(look); ON = rgb(onColor(look));
   const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'pt', format: 'a4' });
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 44, CW = W - M * 2, cur = (S.currency || 'LKR').trim();
@@ -115,55 +123,61 @@ async function makePDF() {
   label('From', M, iy); font('bold', 10); txt(S.fromName || '', M, iy + 15); font('normal', 9, MUT);
   const fromLines = [...wrap(S.fromAddress, 165), S.fromTel && `Tel: ${S.fromTel.replace(/^tel[-:\s]*/i, '')}`, S.fromEmail, S.fromWeb, S.regNo && `Reg. No: ${S.regNo}`].filter(Boolean);
   fromLines.forEach((l, i) => txt(l, M, iy + 29 + i * 12));
-  const bx = M + 200; label('Bill to', bx, iy); font('bold', 10); const bn = wrap(S.billName, 175); bn.forEach((l, i) => txt(l, bx, iy + 15 + i * 13));
-  font('normal', 9, MUT); const ba = wrap(S.billAddress, 175); ba.forEach((l, i) => txt(l, bx, iy + 15 + bn.length * 13 + 2 + i * 12));
+  const bx = M + 200; label('Bill to', bx, iy); font('bold', 10); const bn = wrap(S.billName, 145); bn.forEach((l, i) => txt(l, bx, iy + 15 + i * 13));
+  font('normal', 9, MUT); const ba = wrap(S.billAddress, 145); ba.forEach((l, i) => txt(l, bx, iy + 15 + bn.length * 13 + 2 + i * 12));
   const mx = W - M - 150, meta = [['Invoice date', fmtDate(S.invoiceDate)], S.dueDate && ['Due date', fmtDate(S.dueDate)], S.terms && ['Terms', S.terms], ['Currency', cur]].filter(Boolean);
   meta.forEach(([k, v], i) => { font('bold', 7.5, MUT); txt(k.toUpperCase(), mx, iy + i * 26); font('normal', 9.5, INK); txt(pdf.splitTextToSize(String(v), 150)[0], mx, iy + 12 + i * 26); });
-  let y = Math.max(iy + 29 + fromLines.length * 12, iy + 15 + bn.length * 13 + ba.length * 12 + 2, iy + meta.length * 26) + 24;
+  let y = Math.max(iy + 29 + fromLines.length * 12, iy + 15 + bn.length * 13 + ba.length * 12 + 2, iy + meta.length * 26) + sp.gap + 2;
 
   // ----- items table (drawn by hand)
   const colNo = M + 12, colDesc = M + 44, hasOff = S.items.some(it => offOf(it).amount), offR = W - M - 92, shift = hasOff ? 72 : 0, qtyR = W - M - 170 - shift, rateR = W - M - 100 - shift, amtR = W - M - 12, descW = qtyR - 50 - colDesc;
   const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, ON); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); if (hasOff) txt('DISCOUNT', offR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
   head();
-  S.items.forEach((it, i) => {
-    const tl = wrap(it.title, descW), dl = String(it.details || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => pdf.splitTextToSize('•  ' + l, descW - 8));
-    const rh = 14 + tl.length * 13 + (dl.length ? 4 + dl.length * 12 : 0) + 8;
-    if (y + rh > H - 70) { pdf.addPage(); y = 50; head(); }
+  const drawRow = (it, i) => {
+    font('bold', 10.5); const tl = wrap(it.title, descW); font('normal', 9); const dl = String(it.details || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => pdf.splitTextToSize('•  ' + l, descW - 8));
+    const d = offOf(it), base = y + sp.pad + 9, rh = sp.pad * 2 + Math.max(tl.length * 13 + (dl.length ? 4 + dl.length * 12 : 0), d.percent ? 20 : 0);
+    if (y + rh > H - 70 && y > 80) { pdf.addPage(); y = 50; head(); return drawRow(it, i); }
     if (i % 2) { pdf.setFillColor(...GREY); pdf.rect(M, y, CW, rh, 'F'); }
-    font('normal', 9.5, MUT); txt(String(i + 1).padStart(2, '0'), colNo, y + 20);
-    font('bold', 10.5, INK); tl.forEach((l, k) => txt(l, colDesc, y + 20 + k * 13));
-    font('normal', 9, MUT); dl.forEach((l, k) => txt(l, colDesc + 6, y + 20 + tl.length * 13 + 4 + k * 12));
-    font('normal', 10, INK); txt(String(it.qty), qtyR, y + 20, { align: 'right' }); txt(fmt(it.rate), rateR, y + 20, { align: 'right' }); txt(fmt(net(it)), amtR, y + 20, { align: 'right' });
-    const d = offOf(it); if (d.amount) { font('normal', 10, [180, 40, 40]); txt(`(${fmt(d.amount)})`, offR, y + 20, { align: 'right' }); if (d.percent !== null) { font('normal', 8, MUT); txt(`${d.percent}%`, offR, y + 31, { align: 'right' }); } }
+    font('normal', 9.5, MUT); txt(String(i + 1).padStart(2, '0'), colNo, base);
+    font('bold', 10.5, INK); tl.forEach((l, k) => txt(l, colDesc, base + k * 13));
+    font('normal', 9, MUT); dl.forEach((l, k) => txt(l, colDesc + 6, base + tl.length * 13 + 4 + k * 12));
+    font('normal', 10, INK); txt(String(it.qty), qtyR, base, { align: 'right' }); txt(fmt(it.rate), rateR, base, { align: 'right' }); txt(fmt(net(it)), amtR, base, { align: 'right' });
+    if (d.amount) { font('normal', 10, [180, 40, 40]); txt(`(${fmt(d.amount)})`, offR, base, { align: 'right' }); if (d.percent !== null) { font('normal', 8, MUT); txt(`${d.percent}%`, offR, base + 11, { align: 'right' }); } }
     y += rh; pdf.setDrawColor(...LINE); pdf.setLineWidth(0.6); pdf.line(M, y, W - M, y);
-  });
+  };
+  S.items.forEach(drawRow);
 
   // ----- payment details (left) + totals (right)
-  if (y + 250 > H - 60) { pdf.addPage(); y = 50; }
-  y += 22;
+  y += sp.gap;
   const tw = 235, tx = W - M - tw, bw = CW - tw - 24;
   const payRows = [['Account name', S.accName], ['Bank', S.bank], ['Branch', S.branch], ['Account no.', S.accNo]].filter(r => r[1]);
   const pn = wrap(S.payNote, bw - 24).filter(l => l.trim()), pbh = 34 + payRows.length * 15 + (pn.length ? 8 + pn.length * 11 : 0) + 6;
+  const sumsH = 8 + c.rows.reduce((n, r) => n + (r.kind === 'part' ? sp.row - 3 : sp.row), 0) + 50 + (c.paid > 0 ? sp.row * 2 : 0);
+  if (y + Math.max(pbh, sumsH) > H - 64) { pdf.addPage(); y = 50; }
   pdf.setFillColor(...GREY); pdf.roundedRect(M, y, bw, pbh, 5, 5, 'F');
   label('Payment details', M + 12, y + 20);
   payRows.forEach(([k, v], i) => { font('normal', 8.5, MUT); txt(k, M + 12, y + 38 + i * 15); font('bold', 9.5, INK); txt(String(v), M + 90, y + 38 + i * 15); });
   font('normal', 8.5, MUT); pn.forEach((l, i) => txt(l, M + 12, y + 38 + payRows.length * 15 + 8 + i * 11));
-  let ty = y + 8; const row = (k, v, col = INK) => { font('normal', 9.5, MUT); txt(k, tx, ty); font('normal', 9.5, col); txt(v, W - M, ty, { align: 'right' }); ty += 18; };
-  row('Subtotal', fmt(c.sub)); if (c.disc) row('Discount', `(${fmt(c.disc)})`, [180, 40, 40]);
+  let ty = y + 8; const row = (k, v, col = INK) => { font('normal', 9.5, MUT); txt(k, tx, ty); font('normal', 9.5, col); txt(v, W - M, ty, { align: 'right' }); ty += sp.row; };
+  c.rows.forEach(r => {
+    if (r.kind === 'part') { font('normal', 8.5, MUT); txt(r.label, tx + 10, ty); txt(`(${fmt(r.value)})`, W - M, ty, { align: 'right' }); ty += sp.row - 3; }
+    else row(r.label, r.kind === 'off' ? `(${fmt(r.value)})` : fmt(r.value), r.kind === 'off' ? [180, 40, 40] : INK);
+  });
   ty += 2; pdf.setFillColor(...NAVY); pdf.roundedRect(tx, ty - 6, tw, 38, 5, 5, 'F');
   font('bold', 9, ON); txt('TOTAL DUE', tx + 12, ty + 17); font('bold', 14, ON); txt(`${cur} ${fmt(c.total)}`, W - M - 12, ty + 18, { align: 'right' }); ty += 48;
   if (c.paid > 0) { row('Amount paid', `(${fmt(c.paid)})`); font('bold', 10.5, NAVY); txt('Balance due', tx, ty); txt(`${cur} ${fmt(c.bal)}`, W - M, ty, { align: 'right' }); ty += 18; }
-  y = Math.max(y + pbh, ty) + 18;
-  if (S.notes && S.notes.trim()) { const nl = wrap(S.notes, CW); label('Notes', M, y); font('normal', 9, INK); nl.forEach((l, i) => txt(l, M, y + 13 + i * 12)); y += 18 + nl.length * 12; }
+  y = Math.max(y + pbh, ty) + sp.gap - 4;
+  if (S.notes && S.notes.trim()) { const nl = wrap(S.notes, CW); if (y + 13 + nl.length * 12 > H - 64) { pdf.addPage(); y = 50; } label('Notes', M, y); font('normal', 9, INK); nl.forEach((l, i) => txt(l, M, y + 13 + i * 12)); y += 18 + nl.length * 12; }
 
   // ----- signature
-  if (y + 120 > H - 60) { pdf.addPage(); y = 50; }
-  y += 14; await addImg(pdf, S.signature, M, y, 140, 48);
+  const st = wrap(S.signTitle, 300).filter(l => l.trim());
+  y += sp.sign; if (y + 54 + 41 + Math.max(0, st.length - 1) * 12 > H - 62) { pdf.addPage(); y = 64; }
+  await addImg(pdf, S.signature, M, y, 140, 48);
   const ly = y + 54; pdf.setDrawColor(...INK); pdf.setLineWidth(0.7); pdf.line(M, ly, M + 170, ly); pdf.line(W - M - 150, ly, W - M, ly);
   label('Authorized signature', M, ly + 12); label('Date', W - M - 150, ly + 12);
   if (S.signDate) { font('normal', 10, INK); txt(fmtDate(S.signDate), W - M - 75, ly - 5, { align: 'center' }); }
   font('bold', 10.5, INK); txt(S.signName || '', M, ly + 28); font('normal', 9, MUT);
-  wrap(S.signTitle, 300).filter(l => l.trim()).forEach((l, i) => txt(l, M, ly + 41 + i * 12));
+  st.forEach((l, i) => txt(l, M, ly + 41 + i * 12));
 
   // ----- footer on every page
   const info = [S.fromName, S.fromAddress, S.fromTel && `Tel: ${S.fromTel.replace(/^tel[-:\s]*/i, '')}`, S.fromEmail, S.fromWeb, S.regNo && `Reg. No: ${S.regNo}`].filter(Boolean).join('  |  ');
@@ -174,8 +188,7 @@ async function makePDF() {
     if (S.footerNote) { font('bold', 8.5, NAVY); txt(S.footerNote, W / 2, H - 22, { align: 'center' }); }
     if (n > 1) { font('normal', 7.5, MUT); txt(`Page ${p} of ${n}`, W - M, H - 22, { align: 'right' }); }
   }
-  const safe = s => String(s || '').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
-  pdf.save(`${safe(S.invoiceNo) || 'Invoice'}${S.billName ? '-' + safe(S.billName).slice(0, 40) : ''}.pdf`);
+  return pdf;
 }
 
 /* ---------- events ---------- */

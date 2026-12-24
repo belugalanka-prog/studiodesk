@@ -17,7 +17,9 @@ Every service line on a quotation or invoice can have its own discount, typed as
 
 **To add it to a site that is already running:** Supabase → SQL Editor → run all of `supabase/service-discounts.sql` (after `brands.sql`), then upload the site files. It is safe to run twice, and existing totals do not change. Until it has been run, the discount box on each service stays hidden.
 
-- The amount of each line, and the subtotal, are shown after the service discounts.
+- The totals show the gross total (before any discount), the service discounts, the extra discount on the total, the total discount and the net total. Without a discount there is just a subtotal.
+- The amount of each line is shown after its own discount. In the database and the CSV export, the subtotal is what is left after the service discounts.
+- Quotations, invoices and client documents are fitted on one page. The spacing gets tighter when there is more to show, and a second page is only used when it still does not fit.
 - The discount column only appears on documents that have a service discount.
 - A percentage follows the quantity and price when you edit the line. An amount is taken off the whole line, not off each unit.
 - If you run `brands.sql` or `edit-documents.sql` again, run `service-discounts.sql` once more afterwards.
