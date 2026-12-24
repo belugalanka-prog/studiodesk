@@ -41,3 +41,7 @@ In **Authentication → Email Templates**, edit the "Invite user" template with 
 - **New-device alert**: an admin sign-in from a browser the account never used before notifies all admins (e-mailed through `notify-admin`). Failed-password alerts are not possible from the browser; Supabase Auth → Logs shows them.
 - **Reminders by e-mail** reuse the `notify-admin` webhook; optional daily schedule: `select cron.schedule('studiodesk-reminders','0 3 * * *','select public.generate_reminders()');`
 - **Payment slips** live in the private `payment-slips` bucket; clients can upload only into their own invoice folder.
+
+## Several businesses
+- `public.brands` is readable by admins, and by a client only for businesses they have work with. Visitors who are not signed in can only call `public_brand()`, which returns the name, look and logo, never bank details.
+- Signing out now ends the session on that device only. `set-password.html` is where invitation and password-reset links finish.

@@ -22,4 +22,4 @@ docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=res
 BACKUP_PASSPHRASE=... TEST_DB_URL=postgres://postgres:postgres@localhost:5432/restore_test \
   ./scripts/restore-test.sh backups/studiodesk-XXXX.tar.gpg
 ```
-Real disaster (new Supabase project): create the project, run `schema.sql`, `fixes.sql`, `upgrade.sql`, `security.sql`, `features.sql` to get the structure, recreate the admin/client users under Authentication, then load only the data with `pg_restore --data-only --disable-triggers --schema=public` from the decrypted `public.dump`. Practise this once on a spare project before you need it.
+Real disaster (new Supabase project): create the project, run `schema.sql`, `fixes.sql`, `upgrade.sql`, `security.sql`, `features.sql`, `bugfixes.sql`, `messages.sql`, `autolink.sql`, `edit-documents.sql`, `brands.sql` to get the structure (then empty `public.brands`, because the backup brings its own rows), recreate the admin/client users under Authentication, then load only the data with `pg_restore --data-only --disable-triggers --schema=public` from the decrypted `public.dump`. Practise this once on a spare project before you need it.

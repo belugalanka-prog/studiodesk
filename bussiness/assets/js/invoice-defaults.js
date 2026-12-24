@@ -2,6 +2,7 @@
 // logo/signature inside the tool (those stay only in your own browser).
 export const DEFAULTS = {
   v: 2,
+  brand: 'beluga',
   logoUrl: 'assets/img/beluga-logo.png',
   signatureUrl: 'assets/img/signature.png',
   fromName: 'Beluga Lanka',

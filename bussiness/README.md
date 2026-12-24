@@ -11,6 +11,29 @@ Static HTML/CSS/ES module application backed by Supabase (Auth, Postgres and pri
 - `supabase/schema.sql`: schema, indexes, triggers, RLS policies and private bucket
 - `supabase/functions/`: privileged invoice numbering and payment recording
 
+## Several businesses (newest update)
+
+**To update a site that is already running:**
+
+1. Take a backup (see `BACKUP.md`).
+2. Supabase → SQL Editor → paste all of `supabase/brands.sql` → Run. It is safe to run twice. Everything you already have is filed under Beluga.
+3. Upload the site files to the repository so Vercel deploys them. Keep your own `assets/js/config.js` if it differs.
+4. Supabase → Authentication → URL Configuration → Redirect URLs: allow `https://YOUR-SITE/login.html*` and `https://YOUR-SITE/client-login.html*`. Password and invitation emails need them.
+5. Open **Businesses → Tangent Studios → Edit** and fill in phone, email, address, bank details and signature.
+
+If the site goes up before step 2 it still works with one business and shows a reminder.
+
+**How it works**
+
+- Switch business with the logo at the top of the side menu. *All businesses* shows everything together.
+- Clients are shared. Projects, quotations, invoices, expenses and events belong to one business. Whatever is inside a project follows the project.
+- Invoice numbers run in one sequence with a prefix per business (INV-0001, TAN-0002), so two invoices never share a number.
+- The *main* business is used when nothing else is chosen, for example by the phone app.
+- Add `?brand=tangent` to `enquiry.html`, `login.html` or `client-login.html` for that business's look. The Businesses page has buttons that copy these links.
+- One currency is shared by all businesses (Settings).
+
+**SQL order for a new database:** `schema`, `fixes`, `upgrade`, `security`, `features`, `bugfixes`, `messages`, `autolink`, `edit-documents`, `beluga-lanka`, then `brands` last. Do not run an older file again after `brands.sql`; if you do, run `brands.sql` once more.
+
 ## Setup
 
 > **New: editing.** Run `supabase/edit-documents.sql` (after `upgrade.sql`). Invoices and quotations can now be edited after creation; clients, projects and tasks have Edit buttons too. See `EDITS.md`.

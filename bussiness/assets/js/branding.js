@@ -1,17 +1,6 @@
-// Branding used on invoice PDFs. The business NAME, address, phone, email and bank details come from
-// Settings (business_settings); only the things that have no Settings field live here.
-// To rebrand: replace assets/img/logo.png and assets/img/signature.png (same file names) and edit below.
-export const BRANDING = {
-  tagline: 'CREATIVE • MEDIA • PRODUCTION',
-  logo: '../img/logo.png',            // relative to assets/js/
-  signature: '../img/signature.png',  // set to '' to leave the signature area blank for hand-signing
-  signatoryName: 'Priyantha Heenpella',
-  signatoryTitle: 'Former News Manager / News Presenter - Rhythem FM & TNL Radio Networks (Pvt) Ltd',
-  thanks: 'Thank you for your business.'
-};
-
-// Extra bank accounts you can pick when downloading an invoice PDF (admin invoice page).
-// "Default" always means whatever is saved in Settings > Bank / payment details.
+// Logos, colours, signature and bank details are edited in the app: Businesses page.
+// Extra bank accounts you can choose on an invoice ("Where the client pays"). The choice is saved with the invoice,
+// so your client sees the same account in the portal. Without a choice, the business's own bank details are used.
 export const BANK_ACCOUNTS = [
   { id: 'himsara', label: 'H.H.P. Himsara – Seylan Bank, Matara', phone: '0760414720',
     signer: { name: 'H.H. Pamuda Himsara', title: '', noSig: true }, // noSig: leave the signature area blank for hand-signing

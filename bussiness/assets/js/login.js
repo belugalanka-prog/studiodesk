@@ -1,6 +1,12 @@
 import { supabase } from './supabase.js';
-import { recordLogin } from './common.js';
-if (localStorage.getItem('sd-theme') === 'dark') document.documentElement.classList.add('dark');
+import { recordLogin, signOut } from './common.js';
+import { brandPublicPage, forgetBrands } from './brands.js';
+
+// An invitation or "forgot password" e-mail lands here already signed in: choose a password first.
+let linkType = null;
+try { linkType = sessionStorage.getItem('sd-auth-type'); } catch (_) { /* ignore */ }
+const linkError = /[#&]error_code=/.test(location.hash);
+const branded = brandPublicPage(supabase, { title: location.pathname.endsWith('client-login.html') ? 'Client portal' : 'Sign in' });
 
 const isClient = location.pathname.endsWith('client-login.html');
 const role = isClient ? 'client' : 'admin';
@@ -56,7 +62,23 @@ async function roleOf(user) {
 }
 
 const { data: { session } } = await supabase.auth.getSession();
-if (session && !m && (await roleOf(session.user)) === role) location.replace(home);
+if (session && linkType) location.replace(`set-password.html?for=${role}`);
+else if (linkError) error.textContent = 'That link has expired or was already used. Use “Forgot your password?” to get a new one.';
+else if (session && !m && (await roleOf(session.user)) === role) location.replace(home);
+
+document.querySelector('#forgot').addEventListener('click', async e => {
+  const btn = e.target, email = String(form.elements.email.value || '').trim().toLowerCase();
+  error.textContent = '';
+  if (!form.elements.email.checkValidity() || !email) { error.textContent = 'Type your email above first, then press “Forgot your password?” again.'; form.elements.email.focus(); return; }
+  if (cfg.TURNSTILE_SITE_KEY && !captchaToken) { error.textContent = 'Please complete the security check.'; return; }
+  btn.disabled = true;
+  const { error: sendError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname, ...(captchaToken ? { captchaToken } : {}) });
+  // The same answer whether or not the account exists.
+  if (sendError?.status === 429) error.textContent = 'Too many requests. Please wait a few minutes.';
+  else btn.parentElement.textContent = 'If that email has an account, a link to choose a new password is on its way. Check your spam folder too.';
+  btn.disabled = false;
+  if (widgetId !== null && window.turnstile) { window.turnstile.reset(widgetId); captchaToken = null; }
+});
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -71,19 +93,21 @@ form.addEventListener('submit', async event => {
   try {
     const { data: res, error: authError } = await supabase.auth.signInWithPassword({ email, password, options: captchaToken ? { captchaToken } : undefined });
     if (authError) {
+      if (!authError.status || authError.name === 'AuthRetryableFetchError') throw new Error('No connection. Check your internet and try again.');
       registerFailure();
       // One generic message for every credential problem, so the form can't be used to discover which emails exist.
       throw new Error(authError.status === 429 ? 'Too many attempts. Please wait a few minutes.' : 'Incorrect email or password.');
     }
     const r = await roleOf(res.user);
-    if (!r) { await supabase.auth.signOut(); throw new Error(messages.noprofile); }
-    if (r !== role) { await supabase.auth.signOut(); throw new Error(messages.wrongrole); }
+    if (!r) { await signOut(); throw new Error(messages.noprofile); }
+    if (r !== role) { await signOut(); throw new Error(messages.wrongrole); }
     writeGuard({ fails: 0, until: 0 });
     await recordLogin();                                          // new-device alert for admins
+    forgetBrands(); await branded;
     location.href = home;
   } catch (e) {
     error.textContent = e.message;
-    form.elements.password.value = '';
+    if (!/^No connection/.test(e.message)) form.elements.password.value = '';
     if (widgetId !== null && window.turnstile) { window.turnstile.reset(widgetId); captchaToken = null; }
     if (readGuard().until > Date.now()) showLock(); else { button.disabled = false; button.textContent = 'Sign in'; }
   }

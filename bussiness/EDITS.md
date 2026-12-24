@@ -23,7 +23,7 @@
 - README.md: pointer to the new SQL file. This file (EDITS.md).
 
 ## Still not editable (suggested next edits)
-- Payments: only recorded/confirmed; no edit or delete of a wrong payment.
+- Payments: a wrong payment can now be removed on the invoice page; it cannot be edited.
 - Invoice number / issue date: fixed by design (sequential numbering).
 - Client-portal side: read-only by design.
-- `invoice-maker.html` (standalone maker) is separate and unchanged.
+- `invoice-maker.html` (standalone maker) is separate; it now has a business picker for the letterhead.

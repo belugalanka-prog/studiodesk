@@ -1,12 +1,13 @@
 import { supabase } from './supabase.js';
-import { escapeHTML as h } from './common.js';
-if (localStorage.getItem('sd-theme') === 'dark') document.documentElement.classList.add('dark');
+import { escapeHTML as h, signOut } from './common.js';
+import { brandPublicPage } from './brands.js';
+brandPublicPage(supabase, { title: 'Two-step verification' });
 
 const $ = s => document.querySelector(s);
 const box = $('#mfa-box'), err = $('#mfa-error'), title = $('#mfa-title'), sub = $('#mfa-sub');
-const DASH = 'pages/dashboard.html';
+const DASH = new URLSearchParams(location.search).get('next') === 'password' ? 'set-password.html?for=admin' : 'pages/dashboard.html';
 const fail = m => { err.textContent = m; };
-$('#mfa-signout').addEventListener('click', async e => { e.preventDefault(); await supabase.auth.signOut(); location.replace('login.html'); });
+$('#mfa-signout').addEventListener('click', async e => { e.preventDefault(); await signOut(); location.replace('login.html'); });
 
 const { data: { user } } = await supabase.auth.getUser();
 if (!user) location.replace('login.html');

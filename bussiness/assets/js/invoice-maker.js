@@ -1,5 +1,6 @@
 // Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
 import { DEFAULTS, DEFAULT_PRESET_NAME, ACCOUNTS } from './invoice-defaults.js';
+import { BUILT_IN, onColor, palette, rgb } from './brands.js';
 
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 const DRAFT = 'sd-inv-draft', PRESETS = 'sd-inv-presets';
@@ -38,7 +39,7 @@ function paintItems() {
   $('#items').querySelectorAll('.item').forEach((el, i) => { el.querySelector('[data-f=title]').value = S.items[i].title || ''; el.querySelector('[data-f=details]').value = S.items[i].details || ''; });
 }
 function calc() {
-  const sub = S.items.reduce((n, x) => n + (Number(x.qty) || 0) * (Number(x.rate) || 0), 0), disc = Number(S.discount) || 0, total = sub - disc, paid = Number(S.paid) || 0;
+  const sub = S.items.reduce((n, x) => n + (Number(x.qty) || 0) * (Number(x.rate) || 0), 0), disc = Number(S.discount) || 0, total = Math.max(0, sub - disc), paid = Number(S.paid) || 0;
   return { sub, disc, total, paid, bal: Math.max(0, total - paid) };
 }
 function paintTotals() {
@@ -51,6 +52,8 @@ function paintTotals() {
 function paintAll() {
   document.querySelectorAll('[data-k]').forEach(el => { el.value = S[el.dataset.k] ?? ''; });
   $('#logo-img').src = S.logo || ''; $('#sig-img').src = S.signature || '';
+  $('#brand').innerHTML = BUILT_IN.map(b => `<option value="${b.slug}">${b.name}</option>`).join(''); $('#brand').value = BUILT_IN.some(b => b.slug === S.brand) ? S.brand : BUILT_IN[0].slug;
+  for (const [id, k] of [['#logo-img', 'logo'], ['#sig-img', 'signature']]) if (!S[k]) $(id).removeAttribute('src');
   paintAcct(); paintItems(); paintTotals();
 }
 const ACCT_KEYS = ['accName', 'bank', 'branch', 'accNo', 'payNote'];
@@ -77,10 +80,12 @@ async function addImg(pdf, data, x, y, maxW, maxH) {
   pdf.addImage(data, /^data:image\/jpe?g/.test(data) ? 'JPEG' : 'PNG', x, y, w, h); return { w, h };
 }
 const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : (d || ''); };
-const NAVY = [20, 40, 90], GREY = [244, 246, 250], LINE = [221, 226, 236], MUT = [110, 122, 150], INK = [28, 35, 55];
+let NAVY = [20, 40, 90], ON = [255, 255, 255];                    // set from the chosen business before each PDF
+const GREY = [244, 246, 250], LINE = [221, 226, 236], MUT = [110, 122, 150], INK = [28, 35, 55];
 
 async function makePDF() {
   await ensureLibs();
+  const look = palette(BUILT_IN.find(b => b.slug === S.brand) || BUILT_IN[0]).document; NAVY = rgb(look); ON = rgb(onColor(look));
   const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'pt', format: 'a4' });
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 44, CW = W - M * 2, cur = (S.currency || 'LKR').trim();
   const c = calc();
@@ -113,7 +118,7 @@ async function makePDF() {
 
   // ----- items table (drawn by hand)
   const colNo = M + 12, colDesc = M + 44, qtyR = W - M - 170, rateR = W - M - 100, amtR = W - M - 12, descW = qtyR - 50 - colDesc;
-  const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, [255, 255, 255]); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
+  const head = () => { pdf.setFillColor(...NAVY); pdf.rect(M, y, CW, 24, 'F'); font('bold', 8, ON); txt('NO', colNo, y + 15); txt('DESCRIPTION', colDesc, y + 15); txt('QTY', qtyR, y + 15, { align: 'right' }); txt('RATE', rateR, y + 15, { align: 'right' }); txt('AMOUNT', amtR, y + 15, { align: 'right' }); y += 24; };
   head();
   S.items.forEach((it, i) => {
     const tl = wrap(it.title, descW), dl = String(it.details || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => pdf.splitTextToSize('•  ' + l, descW - 8));
@@ -140,7 +145,7 @@ async function makePDF() {
   let ty = y + 8; const row = (k, v, col = INK) => { font('normal', 9.5, MUT); txt(k, tx, ty); font('normal', 9.5, col); txt(v, W - M, ty, { align: 'right' }); ty += 18; };
   row('Subtotal', fmt(c.sub)); if (c.disc) row('Discount', `(${fmt(c.disc)})`, [180, 40, 40]);
   ty += 2; pdf.setFillColor(...NAVY); pdf.roundedRect(tx, ty - 6, tw, 38, 5, 5, 'F');
-  font('bold', 9, [255, 255, 255]); txt('TOTAL DUE', tx + 12, ty + 17); font('bold', 14, [255, 255, 255]); txt(`${cur} ${fmt(c.total)}`, W - M - 12, ty + 18, { align: 'right' }); ty += 48;
+  font('bold', 9, ON); txt('TOTAL DUE', tx + 12, ty + 17); font('bold', 14, ON); txt(`${cur} ${fmt(c.total)}`, W - M - 12, ty + 18, { align: 'right' }); ty += 48;
   if (c.paid > 0) { row('Amount paid', `(${fmt(c.paid)})`); font('bold', 10.5, NAVY); txt('Balance due', tx, ty); txt(`${cur} ${fmt(c.bal)}`, W - M, ty, { align: 'right' }); ty += 18; }
   y = Math.max(y + pbh, ty) + 18;
   if (S.notes && S.notes.trim()) { const nl = wrap(S.notes, CW); label('Notes', M, y); font('normal', 9, INK); nl.forEach((l, i) => txt(l, M, y + 13 + i * 12)); y += 18 + nl.length * 12; }
@@ -177,11 +182,18 @@ document.addEventListener('input', e => {
   if (ACCT_KEYS.includes(t.dataset.k)) paintAcct();
   paintTotals(); saveDraft();
 });
+// Changing the business swaps the letterhead and signature, and leaves the client, items and dates alone.
+$('#brand').addEventListener('change', async e => {
+  const b = BUILT_IN.find(x => x.slug === e.target.value), own = b.slug === DEFAULTS.brand;
+  Object.assign(S, { brand: b.slug, fromName: b.name, tagline: b.tagline || '', logo: await toDataURL(b.logo), signature: await toDataURL(b.signature), signName: b.signatory_name || '', signTitle: own ? DEFAULTS.signTitle : b.name,
+    ...Object.fromEntries(['fromAddress', 'fromTel', 'fromEmail', 'fromWeb', 'regNo'].map(k => [k, own ? DEFAULTS[k] : ''])) });
+  paintAll(); saveDraft(); say(own ? `Letterhead: ${b.name}.` : `Letterhead: ${b.name}. Add its address and phone, and check the bank account.`);
+});
 $('#acct').addEventListener('change', async e => {
   const a = ACCOUNTS.find(x => x.id === e.target.value); if (!a) { S.acctId = 'custom'; return; }
   ACCT_KEYS.forEach(k => { S[k] = a[k] || ''; });
   document.querySelectorAll('[data-k]').forEach(el => { if (ACCT_KEYS.includes(el.dataset.k)) el.value = S[el.dataset.k]; });
-  S.fromTel = a.tel; S.signName = a.signName; S.signTitle = a.signTitle; S.signature = a.signImg ? await toDataURL(DEFAULTS.signatureUrl) : '';
+  S.fromTel = a.tel; S.signName = a.signName; S.signTitle = S.brand === DEFAULTS.brand ? a.signTitle : S.fromName; S.signature = a.signImg ? await toDataURL(DEFAULTS.signatureUrl) : '';
   document.querySelectorAll('[data-k=signName],[data-k=signTitle],[data-k=fromTel]').forEach(el => { el.value = S[el.dataset.k]; });
   if (S.signature) $('#sig-img').src = S.signature; else $('#sig-img').removeAttribute('src');
   S.acctId = a.id; saveDraft();
