@@ -17,7 +17,7 @@ const STUDIO_FONTS = { heading: 'Manrope', body: 'DM Sans', accent: 'DM Sans' };
 
 export const BUILT_IN = [
   { id: 'beluga', slug: 'beluga', name: 'Beluga Lanka', tagline: 'CREATIVE • MEDIA • PRODUCTION', logo: 'assets/img/beluga-logo.png', logo_dark: 'assets/img/beluga-logo.png', mark: 'assets/img/beluga-mark.png', mark_dark: 'assets/img/beluga-mark.png',
-    colors: { ...STUDIO_COLORS, accent: '#BE1E1E' }, fonts: STUDIO_FONTS, invoice_prefix: 'INV', signature: 'assets/img/signature.png', signatory_name: 'Priyantha Heenpella',
+    colors: { ...STUDIO_COLORS, accent: '#BE1E1E' }, fonts: STUDIO_FONTS, invoice_prefix: 'INV', signatory_name: 'Priyantha Heenpella',
     signatory_title: 'Former News Manager / News Presenter - Rhythem FM & TNL Radio Networks (Pvt) Ltd', thanks: 'Thank you for your business.', is_default: true },
   { id: 'tangent', slug: 'tangent', name: 'Tangent Studios', tagline: 'See beyond the obvious.', descriptor: 'Independent Visual Journal', logo: 'assets/img/tangent-logo.png', logo_dark: 'assets/img/tangent-logo-light.png', mark: 'assets/img/tangent-mark.png', mark_dark: 'assets/img/tangent-mark-light.png',
     colors: { primary: '#0B0B0B', sidebar: '#0B0B0B', background: '#EDE8DF', text: '#0B0B0B', muted: '#555554', accent: '#A8A39A', document: '#0B0B0B' },

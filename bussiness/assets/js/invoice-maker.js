@@ -1,5 +1,8 @@
-// Invoice Maker: no login, no database. Everything is editable and stored only in this browser (localStorage).
-import { DEFAULTS, DEFAULT_PRESET_NAME, ACCOUNTS } from './invoice-defaults.js';
+// Invoice Maker: opens only for a signed-in admin. The letterhead, bank accounts and signature come from the database.
+// What you type is stored only in this browser (localStorage).
+import { supabase } from './supabase.js';
+import { requireUser } from './common.js';
+import { EMPTY } from './invoice-defaults.js';
 import { readDiscount, totalRows } from './line-discount.js';
 import { BUILT_IN, onColor, palette, rgb } from './brands.js';
 
@@ -12,15 +15,16 @@ const say = t => { $('#msg').textContent = t; clearTimeout(say.t); say.t = setTi
 const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { say('Could not save (browser storage full or blocked).'); return false; } };
 
-const toDataURL = async url => { if (!url) return ''; try { const b = await (await fetch(url)).blob(); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); } catch (_) { return ''; } };
+const toDataURL = async url => { if (!url) return ''; if (url.startsWith('data:')) return url; try { const b = await (await fetch(url)).blob(); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); } catch (_) { return ''; } };
 const fileToDataURL = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
 
+let DEFAULTS = EMPTY, ACCOUNTS = [], PRESET_NAME = 'My invoice', signatures = {};   // filled after sign-in
 let S;            // current invoice
 let presets = {}; // name -> invoice snapshot
 
 async function baseDefault() {
-  const { logoUrl, signatureUrl, ...rest } = clone(DEFAULTS);
-  return { ...rest, logo: await toDataURL(logoUrl), signature: await toDataURL(signatureUrl) };
+  const { logoUrl, ...rest } = clone(DEFAULTS);
+  return { ...rest, logo: await toDataURL(logoUrl), signature: await toDataURL(signatures[DEFAULTS.brand]) };
 }
 // Bring drafts/presets saved by the first version of the tool up to the current layout.
 function migrate(o, def) {
@@ -204,7 +208,7 @@ document.addEventListener('input', e => {
 // Changing the business swaps the letterhead and signature, and leaves the client, items and dates alone.
 $('#brand').addEventListener('change', async e => {
   const b = BUILT_IN.find(x => x.slug === e.target.value), own = b.slug === DEFAULTS.brand;
-  Object.assign(S, { brand: b.slug, fromName: b.name, tagline: b.tagline || '', logo: await toDataURL(b.logo), signature: await toDataURL(b.signature), signName: b.signatory_name || '', signTitle: own ? DEFAULTS.signTitle : b.name,
+  Object.assign(S, { brand: b.slug, fromName: b.name, tagline: b.tagline || '', logo: await toDataURL(b.logo), signature: await toDataURL(signatures[b.slug]), signName: b.signatory_name || '', signTitle: own ? DEFAULTS.signTitle : b.name,
     ...Object.fromEntries(['fromAddress', 'fromTel', 'fromEmail', 'fromWeb', 'regNo'].map(k => [k, own ? DEFAULTS[k] : ''])) });
   paintAll(); saveDraft(); say(own ? `Letterhead: ${b.name}.` : `Letterhead: ${b.name}. Add its address and phone, and check the bank account.`);
 });
@@ -212,7 +216,7 @@ $('#acct').addEventListener('change', async e => {
   const a = ACCOUNTS.find(x => x.id === e.target.value); if (!a) { S.acctId = 'custom'; return; }
   ACCT_KEYS.forEach(k => { S[k] = a[k] || ''; });
   document.querySelectorAll('[data-k]').forEach(el => { if (ACCT_KEYS.includes(el.dataset.k)) el.value = S[el.dataset.k]; });
-  S.fromTel = a.tel; S.signName = a.signName; S.signTitle = S.brand === DEFAULTS.brand ? a.signTitle : S.fromName; S.signature = a.signImg ? await toDataURL(DEFAULTS.signatureUrl) : '';
+  S.fromTel = a.tel; S.signName = a.signName; S.signTitle = S.brand === DEFAULTS.brand ? a.signTitle : S.fromName; S.signature = a.signImg ? await toDataURL(signatures[DEFAULTS.brand]) : '';
   document.querySelectorAll('[data-k=signName],[data-k=signTitle],[data-k=fromTel]').forEach(el => { el.value = S[el.dataset.k]; });
   if (S.signature) $('#sig-img').src = S.signature; else $('#sig-img').removeAttribute('src');
   S.acctId = a.id; saveDraft();
@@ -239,11 +243,18 @@ document.addEventListener('click', async e => {
 
 /* ---------- boot ---------- */
 (async () => {
+  const me = await requireUser('admin');
+  if (!me) return;                                              // on the way to the sign-in page
+  const { data: own, error } = await supabase.from('invoice_maker').select('data').eq('id', true).maybeSingle();
+  if (own) { DEFAULTS = { ...EMPTY, ...own.data.defaults }; ACCOUNTS = own.data.accounts || []; PRESET_NAME = own.data.presetName || PRESET_NAME; }
+  signatures = Object.fromEntries((me.brands || []).map(b => [b.slug, b.signature]));
+  document.body.hidden = false;
+  if (error) say('Your saved letterhead and bank accounts could not be loaded.');
   const def = await baseDefault();
   const saved = load(PRESETS) || {};
   presets = Object.fromEntries(Object.entries(saved).map(([n, p]) => [n, migrate(p, def)]));
-  if (!Object.keys(presets).length) presets[DEFAULT_PRESET_NAME] = clone(def);
+  if (!Object.keys(presets).length) presets[PRESET_NAME] = clone(def);
   store(PRESETS, presets);
   S = migrate(load(DRAFT), def);
   paintAll(); paintPresets();
-})();
+})().catch(e => { document.body.hidden = false; document.body.textContent = e.message || 'Could not open the Invoice Maker. Reload the page.'; });

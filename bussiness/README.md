@@ -64,7 +64,7 @@ If the site goes up before step 2 it still works with one business and shows a r
 - Add `?brand=tangent` to `enquiry.html`, `login.html` or `client-login.html` for that business's look. The Businesses page has buttons that copy these links.
 - One currency is shared by all businesses (Settings).
 
-**SQL order for a new database:** `schema`, `fixes`, `upgrade`, `security`, `features`, `bugfixes`, `messages`, `autolink`, `edit-documents`, `beluga-lanka`, `brands`, `documents`, then `service-discounts` last. Do not run an older file again after `brands.sql`; if you do, run `brands.sql` once more.
+**SQL order for a new database:** `schema`, `fixes`, `upgrade`, `security`, `features`, `bugfixes`, `messages`, `autolink`, `edit-documents`, `beluga-lanka`, `brands`, `documents`, `service-discounts`, `portfolio`, then `local-time` last. Your private details file goes after them; it is kept outside this project. Do not run an older file again after `brands.sql`; if you do, run `brands.sql` once more.
 
 ## Setup
 

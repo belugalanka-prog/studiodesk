@@ -45,3 +45,12 @@ In **Authentication → Email Templates**, edit the "Invite user" template with 
 ## Several businesses
 - `public.brands` is readable by admins, and by a client only for businesses they have work with. Visitors who are not signed in can only call `public_brand()`, which returns the name, look and logo, never bank details.
 - Signing out now ends the session on that device only. `set-password.html` is where invitation and password-reset links finish.
+
+## Portfolio website
+- Visitors can call only `get_portfolio` (shown works and public details) and `submit_request`. They cannot read any table.
+- `submit_request` checks every field, has a hidden trap field for robots, and allows 5 requests an hour per connection, 3 per email and 100 in total. It never says if an email is already a client.
+- The `portfolio` picture folder is public on purpose. Do not put private files in it.
+
+## Private details
+- Every file in this project can be opened by anyone who knows its address. Never write bank details, signatures or passwords in a file here.
+- `bank_accounts` is readable by admins, and by a client only for the account chosen on their own invoice. `invoice_maker` is for admins only.

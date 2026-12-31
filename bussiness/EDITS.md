@@ -26,4 +26,16 @@
 - Payments: a wrong payment can now be removed on the invoice page; it cannot be edited.
 - Invoice number / issue date: fixed by design (sequential numbering).
 - Client-portal side: read-only by design.
-- `invoice-maker.html` (standalone maker) is separate; it now has a business picker for the letterhead.
+- `invoice-maker.html` keeps what you type only in your browser. It opens only for a signed-in admin.
+
+## 4. Portfolio website  (NEW)
+- **supabase/portfolio.sql** (run after `service-discounts.sql`; run it again if `security.sql` is ever re-run): works, website details, website requests, and the functions the public site calls (`get_portfolio`, `submit_request`) plus the admin-only `confirm_booking`.
+- **supabase/local-time.sql** (run last): dates follow Sri Lanka time instead of London time.
+- **pages/portfolio.html** and the portfolio section in **assets/js/app.js**: add, edit, order, hide and delete works; answer requests; put a booking in the calendar.
+- For a client you already have, a visitor's own words stay on the Portfolio page and are not shown in the client portal, because anyone can type someone else's email.
+
+## 5. Private details moved out of the public files  (NEW)
+- Bank accounts are in the table `bank_accounts`, the Invoice Maker's letterhead in `invoice_maker`, and the signature on the business (`brands.signature`). The SQL that fills them is private and must not be put in this project.
+- **vercel.json** no longer serves `supabase/`, `scripts/` or the `.md` notes.
+- An invoice whose chosen bank account is missing no longer prints another account. It asks you to choose again.
+- `invite-client` Edge Function: follows "Require MFA for all admins" and no longer says "linked" when the login belongs to another client. Works after you deploy the function again.
